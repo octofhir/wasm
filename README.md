@@ -121,3 +121,33 @@ node tests/smoke.mjs
 ## License
 
 MIT or Apache-2.0, at your option.
+
+## Browser playground
+
+[Try the R4 playground](https://octofhir.com/try/). Edit a synthetic patient,
+validate JSON, run a ViewDefinition or convert units. Computation happens in a
+Web Worker. The page does not send inputs to a server or save them in URLs or
+browser storage. The theme preference is stored locally. Use sample data.
+
+The playground uses the R4 build with `fhir`, `views` and `units`. To host
+your own copy, run these commands from the repository root.
+
+```sh
+./playground/build.sh
+python3 -m http.server 8178 --bind 127.0.0.1 --directory target/playground
+```
+
+Open [the local playground](http://127.0.0.1:8178/). To run the browser
+checks in another shell, set `CHROME_BIN` to a Chrome or Chromium executable.
+
+```sh
+npm install --prefix target/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.0
+NODE_PATH="$PWD/target/browser/node_modules" node tests/playground.mjs
+```
+
+For deployment, serve `target/playground` from one origin over HTTPS with
+the `.wasm` file served as `application/wasm`. No API keys are needed.
+
+Keep third-party scripts out of the page when using a CDN. On the public
+instance the HTML document uses [Cache-Control: public, no-transform](https://developers.cloudflare.com/web-analytics/get-started/)
+to prevent automatic analytics injection. The module can still be compressed.

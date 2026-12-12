@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FHIRPath, validation, SQL on FHIR and UCUM playground · OctoFHIR</title>
+<meta name="description" content="Run FHIRPath, validate FHIR R4 JSON, project a ViewDefinition or convert UCUM units in your browser with OctoFHIR's Rust engines.">
+<link rel="canonical" href="https://octofhir.com/try/">
+<meta property="og:title" content="OctoFHIR playground">
+<meta property="og:description" content="Edit a FHIR example and see the result in your browser. Four Rust tools running locally with WebAssembly.">
+<meta property="og:image" content="https://octofhir.com/social-preview.png">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="icon" href="./mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./play.css">
+<script src="./theme.js"></script>
+<script type="module" src="./play.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a href="https://octofhir.com/" class="brand"><img src="./mark.svg" alt="" width="28" height="28">octo<span>/</span>fhir</a>
+    <a class="source" href="https://github.com/octofhir/wasm">Source ↗</a>
+    <button id="theme" type="button" aria-label="Toggle color theme" title="Toggle color theme">◐</button>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div><div class="eyebrow">RUST · WEBASSEMBLY</div><h1>FHIR playground</h1></div>
+    <p>Runs in your browser. Inputs stay on this page.<br>Use synthetic data for your experiments.</p>
+  </div>
+  <nav aria-label="Choose a tool">
+    <a href="#fhirpath">FHIRPath</a>
+    <a href="#validate">Validation</a>
+    <a href="#view">SQL on FHIR</a>
+    <a href="#units">UCUM</a>
+  </nav>
+  <noscript>Enable JavaScript to run the WebAssembly examples.</noscript>
+  <section aria-label="Interactive example">
+    <div class="task">
+      <div><h2 id="title">Read a patient's given names</h2><p id="hint"></p></div>
+      <label for="sample" class="sr-only">Load an example</label>
+      <select id="sample" aria-label="Load an example" disabled></select>
+    </div>
+    <div class="workspace">
+      <div class="pane input">
+        <div class="pane-title"><strong>Input</strong><button class="small" id="reset" type="button" disabled>Reset example</button></div>
+        <div id="fields"></div>
+        <div class="actions">
+          <button id="run" type="button" disabled><span aria-hidden="true">▶</span> Run</button>
+          <kbd>Ctrl / ⌘ + Enter</kbd>
+        </div>
+      </div>
+      <div class="pane result">
+        <div class="pane-title"><strong>Result</strong><button id="copy" class="small" type="button" disabled>Copy JSON</button></div>
+        <pre id="output" tabindex="0" aria-label="Result JSON"></pre>
+        <div class="status"><span id="state" role="status" aria-live="polite">Starting…</span><span id="time"></span></div>
+      </div>
+    </div>
+    <details>
+      <summary>Use this example in JavaScript</summary>
+      <div class="snippet">
+        <div class="pane-title"><span id="install"></span><button type="button" id="copy-code" class="small">Copy code</button></div>
+        <pre id="code" tabindex="0" aria-label="JavaScript example"></pre>
+      </div>
+    </details>
+  </section>
+  <footer>
+    <span>OctoFHIR for the web · FHIR R4</span>
+    <a id="docs" href="https://github.com/octofhir/fhirpath-rs">Engine documentation ↗</a>
+    <a href="https://github.com/octofhir/wasm/blob/main/README.md">Build your own ↗</a>
+  </footer>
+</main>
+</body>
+</html>

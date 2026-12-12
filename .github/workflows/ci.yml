@@ -52,3 +52,32 @@ jobs:
           fi
           wasm-pack build --dev --target nodejs --out-dir target/units-node --locked --no-default-features --features units
           node tests/units.mjs --standalone
+
+  playground:
+    name: Browser playground
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: playground
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Set up wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+      - name: Build R4 engines
+        run: ./playground/build.sh --dev
+      - name: Test examples and local execution
+        shell: bash
+        run: |
+          npm install --prefix target/browser --ignore-scripts --no-audit --no-fund playwright-core@1.66.0
+          python3 -m http.server 8178 --bind 127.0.0.1 --directory target/playground &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8178/ -o /dev/null
+          export CHROME_BIN="$(command -v google-chrome)"
+          NODE_PATH="$PWD/target/browser/node_modules" node tests/playground.mjs
