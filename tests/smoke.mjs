@@ -1,11 +1,12 @@
 // Runs the Node build: wasm-pack build --dev --target nodejs --out-dir pkg-node
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
+import { checkUnits } from "./units.mjs";
 
 const require = createRequire(import.meta.url);
 const {
   Fhir, fmlCheck, fmlTransform, fmlFormat, fmlCompile, fmlPrint, FmlLanguageServer,
-  runView, ucumValidate, ucumComparable,
+  runView,
 } = require("../pkg-node/octofhir_wasm.js");
 
 const patient = {
@@ -19,6 +20,7 @@ const profile = {
   resourceType: "StructureDefinition",
   url: "http://example.org/StructureDefinition/named",
   name: "Named",
+  version:"1.2.0",
   status: "active",
   fhirVersion: "4.0.1",
   kind: "resource",
@@ -34,9 +36,7 @@ const profile = {
   },
 };
 
-assert.equal(ucumValidate("mg/dL"), true);
-assert.equal(ucumValidate("nonsense["), false);
-assert.equal(ucumComparable("mg", "kg"), true);
+checkUnits(require("../pkg-node/octofhir_wasm.js"));
 console.log("ucum ok");
 
 const view = {
@@ -64,6 +64,22 @@ const broken = await fhir.validate({ resourceType: "Patient", nonsense: 1 });
 assert.equal(broken.valid, false);
 const missing = await fhir.validate(patient, profile.url);
 assert.equal(missing.valid, false, JSON.stringify(missing));
+const profiled = { ...patient, birthDate: "1990-02-04" };
+const exact = profile.url + "|1.2.0";
+assert.equal((await fhir.validate(profiled, exact)).valid, true);
+assert.equal((await fhir.validate(patient, exact)).valid, false);
+await assert.rejects(() => fhir.validate(patient, profile.url + "|1.3.0"), /Unknown profile/);
+await assert.rejects(() => fhir.validate(patient, "http://example.org/missing"), /Unknown profile/);
+await assert.rejects(() => fhir.validate({resourceType:"Observation"}, exact), /constrains Patient/);
+await assert.rejects(() => Fhir.create("R4", [profile, {...profile, version:"2"}]), /Duplicate profile/);
+const incomplete = await Fhir.create("R4", [{...profile, baseDefinition:"http://example.org/missing"}]);
+await assert.rejects(() => incomplete.validate(profiled, exact), /Unknown baseDefinition/);
+incomplete.free();
+const inputs = [patient, profiled, {...patient,nonsense:1}];
+assert.deepEqual(await fhir.validateMany(inputs,exact), await Promise.all(inputs.map(p=>fhir.validate(p,exact))));
+assert.deepEqual(await fhir.validateMany([]), []);
+await assert.rejects(() => fhir.validateMany({}), /array/);
+await assert.rejects(() => fhir.validateMany([], "http://example.org/missing"), /Unknown profile/);
 console.log("validate ok", missing.errors[0].message);
 
 const map = `map "http://example.org/StructureMap/copy" = "copy"

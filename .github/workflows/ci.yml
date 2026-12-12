@@ -38,3 +38,17 @@ jobs:
         run: |
           wasm-pack build --dev --target nodejs --out-dir pkg-node
           node tests/smoke.mjs
+      - name: Check individual engines
+        run: |
+          for engine in fhir views mapping units; do
+            cargo clippy --target wasm32-unknown-unknown --locked --no-default-features --features "$engine" -- -D warnings
+          done
+      - name: Standalone unit conversion
+        run: |
+          cargo tree --locked --target wasm32-unknown-unknown --no-default-features --features units --edges normal --prefix none > target/unit-deps.txt
+          if grep -E '^(fml-|octofhir-(fhir|sof|canonical)|tokio |uuid |fuzzy-matcher )' target/unit-deps.txt; then
+            echo 'Standalone units pulled in an unrelated engine'
+            exit 1
+          fi
+          wasm-pack build --dev --target nodejs --out-dir target/units-node --locked --no-default-features --features units
+          node tests/units.mjs --standalone

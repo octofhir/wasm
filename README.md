@@ -51,6 +51,55 @@ four FHIR versions.
 `shims/moka` stands in for the moka cache, which reads a clock that panics on
 `wasm32-unknown-unknown`.
 
+## Build only the engines you need
+
+The feature switches and new methods below are available from `main`.
+The published 0.1.3 npm packages retain the original API above.
+
+| Cargo feature | JavaScript exports |
+| --- | --- |
+| `fhir` | `Fhir.create`, `evaluate`, `validate` and `validateMany` |
+| `views` | `runView` |
+| `mapping` | Mapping functions and `FmlLanguageServer` |
+| `units` | `ucumValidate`, `ucumComparable`, `ucumAnalyse` and `ucumConvert` |
+
+The default enables all four. For a stand-alone converter, build with only
+`units`. The resulting module has no FHIR definitions or mapping engine.
+
+```sh
+wasm-pack build --release --target web --out-dir pkg --locked --no-default-features --features units
+```
+
+```js
+import init, { ucumAnalyse, ucumConvert } from "./pkg/octofhir_wasm.js";
+await init();
+console.log(ucumConvert(90, "km/h", "m/s")); // 25
+console.log(ucumAnalyse("km/h").dimension); // L.T-1
+```
+
+The analysis returns decimal factors as strings. Use `ucumConvert` for
+measurements, including temperatures and nonlinear units. Incompatible
+dimensions and non-finite inputs raise an error.
+
+### Validate several resources
+
+```js
+const fhir = await Fhir.create("R4", [profile]);
+try {
+  const results = await fhir.validateMany([firstPatient, secondPatient], profile.url);
+  console.log(results.map(result => result.valid));
+} finally {
+  fhir.free();
+}
+```
+
+The results follow input order. An invalid resource has its own validation
+issues. Invalid arguments such as a missing resource type reject the request.
+An explicit profile can be a canonical URL or `URL|version`. A missing profile
+or base, wrong version or mismatched resource type also rejects the request.
+Load a single version of each canonical per instance. To compare versions,
+create a separate instance for each.
+
 ## One FHIR version
 
 `@octofhir/wasm-r4` and `@octofhir/wasm-r5` hold one version each: about half the size (R4: 5.8 MB,

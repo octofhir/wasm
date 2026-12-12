@@ -1,0 +1,223 @@
+use super::{failure, from_js, to_js};
+use octofhir_fhirpath::evaluator::create_function_registry;
+use octofhir_fhirpath::{Collection, EvaluationContext, FhirPathEngine};
+use octofhir_fhirschema::{
+    FhirSchema, FhirSchemaErrorCode, FhirSchemaModelProvider, FhirValidator, FhirVersion,
+    InMemorySchemaProvider, ModelFhirVersion, SchemaProvider, StructureDefinition,
+    ValidationResult, get_schemas, translate,
+};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use wasm_bindgen::prelude::*;
+
+fn versions(version: &str) -> Result<(FhirVersion, ModelFhirVersion), JsError> {
+    let found = match version {
+        "R4" => (FhirVersion::R4, ModelFhirVersion::R4),
+        "R4B" => (FhirVersion::R4B, ModelFhirVersion::R4B),
+        "R5" => (FhirVersion::R5, ModelFhirVersion::R5),
+        "R6" => (FhirVersion::R6, ModelFhirVersion::R6),
+        other => return Err(failure(format!("Unknown FHIR version {other}"))),
+    };
+    // A build for one version holds no definitions of the others.
+    if get_schemas(found.0).is_empty() {
+        return Err(failure(format!(
+            "This build has no {version}: use @octofhir/wasm, which has all four"
+        )));
+    }
+    Ok(found)
+}
+
+/// The core of a FHIR version and the profiles given to it.
+#[wasm_bindgen]
+pub struct Fhir {
+    engine: Arc<FhirPathEngine>,
+    validator: FhirValidator,
+    provider: Arc<InMemorySchemaProvider>,
+    model: Arc<FhirSchemaModelProvider>,
+}
+
+#[wasm_bindgen]
+impl Fhir {
+    /// `version` is `R4`, `R4B`, `R5` or `R6`. `profiles` is an array of StructureDefinitions.
+    pub async fn create(version: String, profiles: JsValue) -> Result<Fhir, JsError> {
+        let (version, model_version) = versions(&version)?;
+        let mut schemas: HashMap<String, FhirSchema> = get_schemas(version).clone();
+        if !profiles.is_undefined() && !profiles.is_null() {
+            let definitions: Vec<StructureDefinition> =
+                serde_wasm_bindgen::from_value(profiles).map_err(failure)?;
+            let mut urls: HashSet<_> = schemas.values().map(|s| s.url.clone()).collect();
+            for definition in definitions {
+                if !definition.url.contains(':')
+                    || definition.url.contains('|')
+                    || definition.url.chars().any(char::is_whitespace)
+                {
+                    return Err(failure(format!("Invalid profile URL {}", definition.url)));
+                }
+                if !urls.insert(definition.url.clone()) {
+                    return Err(failure(format!(
+                        "Duplicate profile URL {}. Use separate Fhir instances for different versions.",
+                        definition.url
+                    )));
+                }
+                let schema = translate(definition, None).map_err(failure)?;
+                schemas.insert(schema.url.clone(), schema);
+            }
+        }
+        // All aliases of a definition share the same allocation. The explicit
+        // keys avoid a linear URL scan for every base in the inheritance chain.
+        let mut provider = InMemorySchemaProvider::new();
+        for (key, schema) in &schemas {
+            let shared = Arc::new(schema.clone());
+            provider.add_schema(key, shared.clone());
+            provider.add_schema(&schema.url, shared.clone());
+            if let Some(version) = schema.version.as_deref().filter(|v| !v.is_empty()) {
+                provider.add_schema(format!("{}|{version}", schema.url), shared);
+            }
+        }
+        let provider = Arc::new(provider);
+        let model = Arc::new(FhirSchemaModelProvider::new(schemas, model_version));
+        let engine = Arc::new(
+            FhirPathEngine::new(Arc::new(create_function_registry()), model.clone())
+                .await
+                .map_err(failure)?,
+        );
+        let validator = FhirValidator::new_with_fhirpath(provider.clone(), engine.clone());
+        Ok(Self {
+            engine,
+            validator,
+            provider,
+            model,
+        })
+    }
+
+    /// Evaluate a FHIRPath expression, on a resource when given. The result is an array.
+    pub async fn evaluate(
+        &self,
+        expression: String,
+        resource: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let input = if resource.is_undefined() || resource.is_null() {
+            Collection::empty()
+        } else {
+            Collection::from_json_resource(from_js(resource)?, Some(self.model.clone()))
+                .await
+                .map_err(failure)?
+        };
+        let context = EvaluationContext::new(input, self.model.clone(), None, None, None);
+        let result = self
+            .engine
+            .evaluate(&expression, &context)
+            .await
+            .map_err(failure)?;
+        let values: Vec<Value> = result
+            .value
+            .iter()
+            .map(|item| item.to_json_value())
+            .collect();
+        to_js(&values)
+    }
+
+    /// Validate a resource, against a profile too when its canonical URL is given. Code bindings
+    /// are not checked: that takes a terminology server.
+    pub async fn validate(
+        &self,
+        resource: JsValue,
+        profile: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        let resource = from_js(resource)?;
+        let profile = self.resolve(profile.as_deref()).await?;
+        to_js(&self.validate_one(&resource, profile.as_deref()).await?)
+    }
+
+    /// Validate an array in input order with one JS-to-Wasm call. Reuses the
+    /// compiled schema and resolves an explicitly selected profile only once.
+    #[wasm_bindgen(js_name = validateMany)]
+    pub async fn validate_many(
+        &self,
+        resources: JsValue,
+        profile: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        let input = from_js(resources)?;
+        let resources = input
+            .as_array()
+            .ok_or_else(|| failure("Expected an array of resources"))?;
+        let profile = self.resolve(profile.as_deref()).await?;
+        let mut results = Vec::with_capacity(resources.len());
+        for resource in resources {
+            results.push(self.validate_one(resource, profile.as_deref()).await?);
+        }
+        to_js(&results)
+    }
+}
+
+impl Fhir {
+    // General resource validation treats missing profile canonicals as a
+    // warning. A caller that explicitly asked for one expects it to run.
+    async fn resolve(&self, profile: Option<&str>) -> Result<Option<Arc<FhirSchema>>, JsError> {
+        let Some(key) = profile else { return Ok(None) };
+        let requested = self
+            .provider
+            .get_schema(key)
+            .await
+            .ok_or_else(|| failure(format!("Unknown profile {key}")))?;
+        let mut schema = requested.clone();
+        let mut visited = HashSet::new();
+        loop {
+            if !visited.insert(schema.url.clone()) {
+                return Err(failure(format!("Cyclic baseDefinition for {key}")));
+            }
+            let Some(base) = schema.base.as_deref() else {
+                if schema.derivation.as_deref() == Some("constraint") {
+                    return Err(failure(format!(
+                        "Missing baseDefinition for {}",
+                        schema.url
+                    )));
+                }
+                break;
+            };
+            schema = self
+                .provider
+                .get_schema(base)
+                .await
+                .ok_or_else(|| failure(format!("Unknown baseDefinition {base} for {key}")))?;
+        }
+        Ok(Some(requested))
+    }
+
+    async fn validate_one(
+        &self,
+        resource: &Value,
+        profile: Option<&FhirSchema>,
+    ) -> Result<ValidationResult, JsError> {
+        let kind = resource["resourceType"]
+            .as_str()
+            .filter(|kind| !kind.is_empty())
+            .ok_or_else(|| failure("The resource has no resourceType"))?;
+        let mut schemas = vec![kind.to_owned()];
+        if let Some(profile) = profile {
+            if profile.type_name != kind {
+                return Err(failure(format!(
+                    "{} constrains {}, received {kind}",
+                    profile.url, profile.type_name
+                )));
+            }
+            schemas.push(profile.url.clone());
+        }
+        let result = self.validator.validate(resource, schemas).await;
+        if profile.is_some()
+            && let Some(warning) = result
+                .warnings
+                .iter()
+                .find(|issue| issue.error_type == FhirSchemaErrorCode::UnknownSchema.to_string())
+        {
+            return Err(failure(
+                warning
+                    .message
+                    .as_deref()
+                    .unwrap_or("Profile compilation failed"),
+            ));
+        }
+        Ok(result)
+    }
+}

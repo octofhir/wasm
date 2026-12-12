@@ -13,24 +13,31 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["fhir", "views", "mapping", "units"]
+fhir = ["dep:octofhir-fhirpath", "dep:octofhir-fhirschema", "runtime"]
+views = ["dep:octofhir-sof", "runtime"]
+mapping = ["dep:fml-check", "dep:fml-engine", "dep:fml-model", "dep:fml-lsp", "dep:fml-syntax", "runtime"]
+units = ["dep:octofhir-ucum"]
+runtime = ["dep:uuid", "dep:wasm-bindgen-futures"]
+
 [dependencies]
-fml-check = { version = "0.2.6", default-features = false, features = ["fhirschema"] }
-fml-engine = { version = "0.2.6", default-features = false, features = ["fhirpath"] }
-fml-model = "0.2.6"
-fml-lsp = "0.2.6"
-fml-syntax = "0.2.6"
-octofhir-fhirpath = { version = "0.5.9", default-features = false }
-octofhir-fhirschema = { version = "0.3.42", default-features = false }
-octofhir-sof = { version = "0.3.5", default-features = false }
-octofhir-ucum = { version = "0.9.3", default-features = false }
+fml-check = { optional = true, version = "0.2.6", default-features = false, features = ["fhirschema"] }
+fml-engine = { optional = true, version = "0.2.6", default-features = false, features = ["fhirpath"] }
+fml-model = { optional = true, version = "0.2.6" }
+fml-lsp = { optional = true, version = "0.2.6" }
+fml-syntax = { optional = true, version = "0.2.6" }
+octofhir-fhirpath = { optional = true, version = "0.5.9", default-features = false }
+octofhir-fhirschema = { optional = true, version = "0.3.42", default-features = false }
+octofhir-sof = { optional = true, version = "0.3.5", default-features = false }
+octofhir-ucum = { version = "0.9.4", optional = true, default-features = false, features = ["platform-math"] }
 serde = "1"
 serde-wasm-bindgen = "0.6"
 serde_json = "1"
 # Randomness comes from the browser on this target.
-uuid = { version = "1", features = ["js"] }
-getrandom = { version = "0.3", features = ["wasm_js"] }
+uuid = { optional = true, version = "1", features = ["js"] }
 wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
+wasm-bindgen-futures = { optional = true, version = "0.4" }
 
 # moka cannot run on wasm32-unknown-unknown: it reads a clock that panics there.
 [patch.crates-io]
