@@ -51,9 +51,23 @@ function stop() {
   el("run").disabled = false;
 }
 
+function cancelPending() {
+  if (!pending) return;
+  // Only an executing worker has received input. During startup we can
+  // replace the queued example without restarting the module download.
+  if (ready) return stop();
+  pending = null;
+  el("run").disabled = false;
+}
+
+function startupFailed(message) {
+  if (pending) fail(message, true);
+  else stop(); // Leave an edited draft and its status intact.
+}
+
 function fail(message, restart = false) {
   if (restart) stop();
-  clearTimeout(timer);
+  if (ready) clearTimeout(timer);
   pending = null;
   el("output").textContent = message;
   status("Check the input or try again", "error");
@@ -79,18 +93,23 @@ function run() {
     el("run").disabled = true;
     if (ready) return send();
     status("Loading the local engine…");
+    if (worker) return;
     const active = new Worker(new URL("./worker.js", import.meta.url), {type:"module"});
     worker = active;
-    timer = setTimeout(() => fail("Loading timed out. Run again to retry.", true), 45000);
+    timer = setTimeout(() => startupFailed("Loading timed out. Run again to retry."), 45000);
     active.onerror = () => {
-      if (worker === active) fail("Could not start the WebAssembly worker. Use a current browser and run again.", true);
+      if (worker === active) startupFailed("Could not start the WebAssembly worker. Use a current browser and run again.");
     };
     active.onmessage = ({data}) => {
-      if (worker !== active || !pending) return;
+      if (worker !== active) return;
       if (data.ready) {
+        clearTimeout(timer);
         ready = true;
-        return send();
+        if (pending) send();
+        return;
       }
+      if (!ready && data.error) return startupFailed(data.error);
+      if (!pending) return;
       if (data.error) return fail(data.error, data.restart);
       clearTimeout(timer);
       pending = null;
@@ -103,8 +122,8 @@ function run() {
       el("time").textContent = data.elapsed.toFixed(1) + " ms";
     };
   } catch (error) {
-    // A malformed input does not invalidate an already loaded engine.
-    fail(error.message, !ready);
+    // Preserve an in-flight download on invalid input.
+    fail(error.message, Boolean(pending));
   }
 }
 
@@ -128,7 +147,7 @@ function editableJSON(value) {
 }
 
 function load(index, draft) {
-  if (pending) stop();
+  cancelPending();
   const example = examples[mode];
   const initial = example.samples[index][1];
   const fields = el("fields");
@@ -183,7 +202,7 @@ function select() {
 }
 
 el("fields").oninput = () => {
-  if (pending) stop();
+  cancelPending();
   const values = Object.fromEntries(examples[mode].fields.map(({id}) => [id, el("field-" + id).value]));
   drafts.set(mode, {index: Number(el("sample").value), values});
   el("copy").disabled = true;

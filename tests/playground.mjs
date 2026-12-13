@@ -29,6 +29,30 @@ try {
   const screenshot = async name => {
     if (process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/"+name+".png",fullPage:true});
   };
+  // Hold the engine request while edits and tool changes arrive. Only
+  // the latest request should run once the shared worker is ready.
+  const slow = await browser.newPage();
+  let workers = 0;
+  slow.on("worker",()=>workers++);
+  let resume;
+  const gate = new Promise(resolve=>{resume=resolve});
+  await slow.route("**/*.wasm",async route=>{
+    await gate;
+    await route.continue().catch(()=>{});
+  });
+  const started = slow.waitForRequest("**/*.wasm");
+  await slow.goto(host);
+  await started;
+  await slow.selectOption("#sample","1");
+  await slow.click('nav a[href="#units"]');
+  await slow.fill("#field-value","36");
+  await slow.click("#run");
+  resume();
+  await slow.locator('#state[data-level="ok"]').waitFor();
+  assert.equal(JSON.parse(await slow.textContent("#output")).value,10);
+  assert.equal(workers,1,"switching tools must reuse the loading worker");
+  await slow.close();
+
   await page.goto(host);
   const names = await result();
   console.log("startup", names, errors);
