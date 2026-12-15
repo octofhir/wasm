@@ -14,19 +14,22 @@ const variants = new Map([
 ]);
 const expected = variants.get(name);
 assert.ok(expected, "Expected a supported npm package name");
-const packed = execFileSync("npm", ["pack", "--ignore-scripts", "--json", resolve(directory)], {
+const source = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+assert.equal(source.name, name);
+// npm 11 and 12 return different JSON shapes. Both print the filename in silent mode.
+const filename = execFileSync("npm", ["pack", "--ignore-scripts", "--silent", resolve(directory)], {
   encoding: "utf8",
-});
-const [archive] = JSON.parse(packed);
-assert.equal(archive.name, name);
+}).trim();
+assert.equal(filename, name.slice(1).replace("/", "-") + "-" + source.version + ".tgz");
 const consumer = mkdtempSync(resolve("package-test-"));
 try {
   execFileSync("npm", [
-    "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", resolve(archive.filename),
+    "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", resolve(filename),
   ], { cwd: consumer });
   const root = join(consumer, "node_modules", name);
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  assert.equal(manifest.version, archive.version);
+  assert.equal(manifest.name, name);
+  assert.equal(manifest.version, source.version);
   assert.ok(readFileSync(join(root, manifest.types), "utf8").includes("validateMany"));
   const api = await import(pathToFileURL(join(root, manifest.module ?? manifest.main)));
   await api.default({ module_or_path: readFileSync(join(root, "octofhir_wasm_bg.wasm")) });
@@ -37,6 +40,11 @@ try {
       continue;
     }
     const fhir = await api.Fhir.create(version, []);
+    if (version === "R5") {
+      // Element.ele-1 must not leak through Base onto a resource with only an id.
+      const minimal = await fhir.validate({ resourceType: "Patient", id: "test" });
+      assert.equal(minimal.valid, true, JSON.stringify(minimal));
+    }
     const patient = { resourceType: "Patient", id: "test", active: true };
     assert.deepEqual(await fhir.evaluate("Patient.id", patient), ["test"]);
     const results = await fhir.validateMany([patient, { ...patient, nonsense: 1 }]);
@@ -44,7 +52,7 @@ try {
     assert.ok(results[1].errors.some((e) => e.type === "FS1001" && e.path.at(-1) === "nonsense"));
     fhir.free();
   }
-  console.log(archive.filename);
+  console.log(filename);
 } finally {
   rmSync(consumer, { recursive: true, force: true });
 }

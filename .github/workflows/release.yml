@@ -45,7 +45,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       # Trusted publishing needs npm 11.5.1 or later.
       - name: npm
-        run: npm install -g npm@latest
+        run: npm install -g npm@12.2.3
       - name: wasm-pack
         run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
       - name: Tag matches the crate version

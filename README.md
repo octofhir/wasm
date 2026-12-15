@@ -53,7 +53,7 @@ include only the corresponding definitions.
 
 ## Build only the engines you need
 
-Version 0.1.4 adds the feature switches and methods below. The original API remains available.
+Version 0.1.5 adds the feature switches and methods below. The original API remains available.
 
 | Cargo feature | JavaScript exports |
 | --- | --- |

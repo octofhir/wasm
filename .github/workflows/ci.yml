@@ -47,6 +47,8 @@ jobs:
           wasm-pack build --dev --target web --out-dir target/web-r5 --locked
           npm pkg set --prefix target/web-r5 name=@octofhir/wasm-r5
           node tests/package.mjs target/web-r5 @octofhir/wasm-r5
+          npm install -g npm@12.2.3
+          node tests/package.mjs target/web-r5 @octofhir/wasm-r5
       - name: Check individual engines
         run: |
           for engine in fhir views mapping units; do
