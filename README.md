@@ -45,16 +45,15 @@ Failures reject with an `Error`.
 wasm-pack build --release --target web --out-dir pkg
 ```
 
-The module is 12 MB, 2.5 MB with gzip and 1.6 MB with brotli; most of that is the definitions of the
-four FHIR versions.
+For applications using one FHIR release, `@octofhir/wasm-r4` and `@octofhir/wasm-r5`
+include only the corresponding definitions.
 
 `shims/moka` stands in for the moka cache, which reads a clock that panics on
 `wasm32-unknown-unknown`.
 
 ## Build only the engines you need
 
-The feature switches and new methods below are available from `main`.
-The published 0.1.3 npm packages retain the original API above.
+Version 0.1.4 adds the feature switches and methods below. The original API remains available.
 
 | Cargo feature | JavaScript exports |
 | --- | --- |

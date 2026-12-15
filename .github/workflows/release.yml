@@ -60,7 +60,7 @@ jobs:
           wasm-pack build --dev --target nodejs --out-dir pkg-node
           node tests/smoke.mjs
       - name: Build
-        run: wasm-pack build --release --target web --out-dir pkg
+        run: wasm-pack build --release --target web --out-dir pkg --locked
       - name: Name the package
         run: |
           jq --arg name "${{ matrix.package }}" '.name = $name
@@ -68,9 +68,10 @@ jobs:
               | .license = "MIT OR Apache-2.0"' pkg/package.json > pkg/package.next
           mv pkg/package.next pkg/package.json
           cp README.md pkg/README.md
-      - name: Publish
-        working-directory: pkg
-        run: npm publish --access public
+      - name: Verify and publish the same npm archive
+        run: |
+          archive=$(node tests/package.mjs pkg "${{ matrix.package }}")
+          npm publish "./$archive" --access public
       - name: GitHub release
         if: matrix.package == '@octofhir/wasm'
         env:
