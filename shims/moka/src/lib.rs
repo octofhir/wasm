@@ -3,12 +3,15 @@
 //! moka reads `std::time::Instant`, which panics on `wasm32-unknown-unknown`. A browser needs none
 //! of what it does: this is a map emptied when it is full, and time to live is not kept.
 
+pub use hashbrown::Equivalent;
 use std::borrow::Borrow;
-use std::collections::HashMap;
 use std::hash::Hash;
+use std::hash::RandomState;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+
+type HashMap<K, V> = hashbrown::HashMap<K, V, RandomState>;
 
 /// Entries kept when a capacity counts bytes through a weigher.
 const WEIGHED_ENTRIES: u64 = 4096;
@@ -22,7 +25,7 @@ impl<K: Hash + Eq, V: Clone> Shared<K, V> {
     fn new(capacity: u64) -> Arc<Self> {
         Arc::new(Self {
             capacity,
-            entries: Mutex::new(HashMap::new()),
+            entries: Mutex::new(HashMap::default()),
         })
     }
 
@@ -32,8 +35,7 @@ impl<K: Hash + Eq, V: Clone> Shared<K, V> {
 
     fn get<Q>(&self, key: &Q) -> Option<V>
     where
-        K: Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
+        Q: Hash + Equivalent<K> + ?Sized,
     {
         self.lock().get(key).cloned()
     }
@@ -48,8 +50,7 @@ impl<K: Hash + Eq, V: Clone> Shared<K, V> {
 
     fn remove<Q>(&self, key: &Q) -> Option<V>
     where
-        K: Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
+        Q: Hash + Equivalent<K> + ?Sized,
     {
         self.lock().remove(key)
     }
@@ -136,8 +137,7 @@ pub mod sync {
 
         pub fn get<Q>(&self, key: &Q) -> Option<V>
         where
-            K: Borrow<Q>,
-            Q: Hash + Eq + ?Sized,
+            Q: Hash + Equivalent<K> + ?Sized,
         {
             self.0.get(key)
         }
@@ -187,16 +187,14 @@ pub mod sync {
 
         pub fn invalidate<Q>(&self, key: &Q)
         where
-            K: Borrow<Q>,
-            Q: Hash + Eq + ?Sized,
+            Q: Hash + Equivalent<K> + ?Sized,
         {
             self.0.remove(key);
         }
 
         pub fn remove<Q>(&self, key: &Q) -> Option<V>
         where
-            K: Borrow<Q>,
-            Q: Hash + Eq + ?Sized,
+            Q: Hash + Equivalent<K> + ?Sized,
         {
             self.0.remove(key)
         }
@@ -247,14 +245,26 @@ pub mod future {
 
         pub async fn get<Q>(&self, key: &Q) -> Option<V>
         where
-            K: Borrow<Q>,
-            Q: Hash + Eq + ?Sized,
+            Q: Hash + Equivalent<K> + ?Sized,
         {
             self.0.get(key)
         }
 
         pub async fn insert(&self, key: K, value: V) {
             self.0.insert(key, value);
+        }
+
+        pub async fn try_get_with<E>(
+            &self,
+            key: K,
+            init: impl Future<Output = Result<V, E>>,
+        ) -> Result<V, Arc<E>> {
+            if let Some(value) = self.0.get(&key) {
+                return Ok(value);
+            }
+            let value = init.await.map_err(Arc::new)?;
+            self.0.insert(key, value.clone());
+            Ok(value)
         }
 
         pub async fn try_get_with_by_ref<Q, E>(
@@ -276,8 +286,7 @@ pub mod future {
 
         pub async fn invalidate<Q>(&self, key: &Q)
         where
-            K: Borrow<Q>,
-            Q: Hash + Eq + ?Sized,
+            Q: Hash + Equivalent<K> + ?Sized,
         {
             self.0.remove(key);
         }

@@ -24,6 +24,8 @@ jobs:
           node-version: 24
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Test cache shim
+        run: cargo test --manifest-path shims/moka/Cargo.toml
       - name: Clippy
         run: cargo clippy --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
       - name: wasm-pack

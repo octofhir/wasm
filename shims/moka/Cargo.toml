@@ -9,3 +9,6 @@ publish = false
 [features]
 future = []
 sync = []
+
+[dependencies]
+hashbrown = { version = "0.17", default-features = false, features = ["equivalent"] }
