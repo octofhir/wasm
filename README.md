@@ -39,6 +39,47 @@ ucumValidate("mg/dL");
 
 Failures reject with an `Error`.
 
+## Local implementation guides
+
+Use a browser File or an HTTP response containing a FHIR npm package. The module
+reads gzip/tar bytes directly in memory. No registry or filesystem is needed.
+
+```js
+import init, { Fhir, readPackage } from "@octofhir/wasm";
+await init();
+const bytes = new Uint8Array(await file.arrayBuffer());
+const { manifest, resources } = readPackage(bytes);
+console.log(manifest.name, manifest.dependencies, resources.length);
+
+const fhir = await Fhir.fromPackages("R4", [bytes]);
+try {
+  const diagnostics = fhir.fmlCheck(mapText);
+  if (diagnostics.some(d => d.severity === "error")) throw Error(JSON.stringify(diagnostics));
+  const { target } = await fhir.fmlTransform(mapText, input);
+  const result = await fhir.validate(target, profileUrl);
+  console.log(result.valid);
+} finally {
+  fhir.free();
+}
+```
+
+- `readPackage(bytes)` returns the manifest and FHIR JSON resources directly in
+  `package/`. Subdirectories such as examples are skipped.
+- `Fhir.fromPackages(version, [igBytes, dependencyBytes], extraResources?)`
+  builds a new instance. Supply dependencies explicitly, leaving out the embedded
+  core. It checks the declared FHIR release when present. There is no automatic
+  dependency resolution. Use one version per canonical and at most 64 MiB of
+  expanded tar data per call. Pass an empty archive array to use only loose resources.
+- StructureDefinitions feed validation, FHIRPath evaluation, FML type checking,
+  execution and `fhir.fmlLanguageServer()`. Imported StructureMaps and ConceptMaps
+  are available to the transform engine. Terminology binding validation and
+  custom profile support inside FML's embedded FHIRPath `conformsTo()` are not provided.
+- `fhir.fmlTransform(textOrStructureMap, input, true)` adds a FHIR Parameters
+  `trace`. Execution failures with a trace return `{error, trace}`. Other failures
+  reject. Traces can contain input values. Only enable them when appropriate.
+- The standalone FML functions still use core definitions. Instance FML methods
+  require both the `fhir` and `mapping` features.
+
 ## Building
 
 ```sh

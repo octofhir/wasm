@@ -47,3 +47,8 @@ fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(failure)
 }
+
+#[cfg(feature = "fhir")]
+mod package;
+#[cfg(feature = "fhir")]
+pub use package::*;

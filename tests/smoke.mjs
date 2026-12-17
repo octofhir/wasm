@@ -121,3 +121,6 @@ if (process.env.OCTOFHIR_FHIR_VERSIONS === "R4") {
   await assert.rejects(Fhir.create("R5", []), /This build has no R5/);
   console.log("one version ok");
 }
+
+import { checkIG } from "./ig.mjs";
+await checkIG(require("../pkg-node/octofhir_wasm.js"), profile);

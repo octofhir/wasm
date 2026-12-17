@@ -1,6 +1,6 @@
 [package]
 name = "octofhir-wasm"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 rust-version = "1.98"
 authors = ["OctoFHIR Team"]
@@ -15,13 +15,16 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["fhir", "views", "mapping", "units"]
-fhir = ["dep:octofhir-fhirpath", "dep:octofhir-fhirschema", "runtime"]
+fhir = ["dep:js-sys", "dep:tar", "dep:flate2", "dep:octofhir-fhirpath", "dep:octofhir-fhirschema", "runtime"]
 views = ["dep:octofhir-sof", "runtime"]
 mapping = ["dep:fml-check", "dep:fml-engine", "dep:fml-model", "dep:fml-lsp", "dep:fml-syntax", "runtime"]
 units = ["dep:octofhir-ucum"]
 runtime = ["dep:uuid", "dep:wasm-bindgen-futures"]
 
 [dependencies]
+js-sys = { version = "0.3", optional = true }
+tar = { version = "0.4.47", optional = true, default-features = false }
+flate2 = { version = "1", optional = true }
 fml-check = { optional = true, version = "0.2.8", default-features = false, features = ["fhirschema"] }
 fml-engine = { optional = true, version = "0.2.8", default-features = false, features = ["fhirpath"] }
 fml-model = { optional = true, version = "0.2.8" }

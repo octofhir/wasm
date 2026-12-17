@@ -34,12 +34,24 @@ try {
   const api = await import(pathToFileURL(join(root, manifest.module ?? manifest.main)));
   await api.default({ module_or_path: readFileSync(join(root, "octofhir_wasm_bg.wasm")) });
   checkUnits(api);
+  assert.equal(typeof api.readPackage, "function");
+  assert.equal(typeof api.Fhir.fromPackages, "function");
   for (const version of variants.get("@octofhir/wasm")) {
     if (!expected.includes(version)) {
       await assert.rejects(api.Fhir.create(version, []), new RegExp("This build has no " + version));
       continue;
     }
     const fhir = await api.Fhir.create(version, []);
+    const context = await api.Fhir.fromPackages(version, []);
+    const mapping = `map "http://example.org/simple" = "simple"
+uses "http://hl7.org/fhir/StructureDefinition/Patient" as target
+group Main(source src, target tgt : Patient) {
+  src.dob as d -> tgt.birthDate = d;
+}`;
+    assert.deepEqual(context.fmlCheck(mapping), []);
+    const output = await context.fmlTransform(mapping, {dob:"2000-01-01"});
+    assert.equal(output.target.birthDate, "2000-01-01");
+    context.free();
     if (version === "R5") {
       // Element.ele-1 must not leak through Base onto a resource with only an id.
       const minimal = await fhir.validate({ resourceType: "Patient", id: "test" });

@@ -32,6 +32,8 @@ fn versions(version: &str) -> Result<(FhirVersion, ModelFhirVersion), JsError> {
 #[wasm_bindgen]
 pub struct Fhir {
     engine: Arc<FhirPathEngine>,
+    #[cfg(feature = "mapping")]
+    pub(crate) mapping: crate::mapping::Mapping,
     validator: FhirValidator,
     provider: Arc<InMemorySchemaProvider>,
     model: Arc<FhirSchemaModelProvider>,
@@ -41,28 +43,70 @@ pub struct Fhir {
 impl Fhir {
     /// `version` is `R4`, `R4B`, `R5` or `R6`. `profiles` is an array of StructureDefinitions.
     pub async fn create(version: String, profiles: JsValue) -> Result<Fhir, JsError> {
-        let (version, model_version) = versions(&version)?;
-        let mut schemas: HashMap<String, FhirSchema> = get_schemas(version).clone();
-        if !profiles.is_undefined() && !profiles.is_null() {
-            let definitions: Vec<StructureDefinition> =
-                serde_wasm_bindgen::from_value(profiles).map_err(failure)?;
-            let mut urls: HashSet<_> = schemas.values().map(|s| s.url.clone()).collect();
-            for definition in definitions {
-                if !definition.url.contains(':')
-                    || definition.url.contains('|')
-                    || definition.url.chars().any(char::is_whitespace)
-                {
-                    return Err(failure(format!("Invalid profile URL {}", definition.url)));
-                }
-                if !urls.insert(definition.url.clone()) {
-                    return Err(failure(format!(
-                        "Duplicate profile URL {}. Use separate Fhir instances for different versions.",
-                        definition.url
-                    )));
-                }
-                let schema = translate(definition, None).map_err(failure)?;
-                schemas.insert(schema.url.clone(), schema);
+        let mut resources = optional_resources(profiles)?;
+        for profile in &mut resources {
+            if let Some(obj) = profile.as_object_mut() {
+                obj.entry("resourceType")
+                    .or_insert("StructureDefinition".into());
             }
+        }
+        Self::build(version, resources).await
+    }
+
+    /// Load an array of IG .tgz Uint8Arrays and optional extra resources.
+    #[wasm_bindgen(js_name=fromPackages)]
+    pub async fn from_packages(
+        version: String,
+        archives: Vec<js_sys::Uint8Array>,
+        extra: Option<Vec<JsValue>>,
+    ) -> Result<Fhir, JsError> {
+        versions(&version)?;
+        let mut resources = crate::package::load(&version, archives)?;
+        for value in extra.unwrap_or_default() {
+            resources.push(from_js(value)?);
+        }
+        Self::build(version, resources).await
+    }
+}
+
+fn optional_resources(value: JsValue) -> Result<Vec<Value>, JsError> {
+    if value.is_null() || value.is_undefined() {
+        return Ok(vec![]);
+    }
+    serde_wasm_bindgen::from_value(value).map_err(failure)
+}
+
+impl Fhir {
+    async fn build(release: String, resources: Vec<Value>) -> Result<Self, JsError> {
+        let (version, model_version) = versions(&release)?;
+        let mut schemas: HashMap<String, FhirSchema> = get_schemas(version).clone();
+        let mut urls: HashSet<_> = schemas.values().map(|s| s.url.clone()).collect();
+        for resource in &resources {
+            match resource["resourceType"].as_str() {
+                Some("StructureDefinition") => {}
+                Some("StructureMap" | "ConceptMap") => continue,
+                _ => {
+                    return Err(failure(
+                        "Expected StructureDefinition, StructureMap or ConceptMap",
+                    ));
+                }
+            }
+            let definition: StructureDefinition =
+                serde_json::from_value(resource.clone()).map_err(failure)?;
+            if !definition.url.contains(':')
+                || definition.url.contains('|')
+                || definition.url.chars().any(char::is_whitespace)
+            {
+                return Err(failure(format!("Invalid profile URL {}", definition.url)));
+            }
+            if !urls.insert(definition.url.clone()) {
+                return Err(failure(format!(
+                    "Duplicate profile URL {}. Use separate Fhir instances for different versions.",
+                    definition.url
+                )));
+            }
+            let schema = translate(definition, None).map_err(failure)?;
+            schemas.insert(schema.url.clone(), schema);
         }
         // All aliases of a definition share the same allocation. The explicit
         // keys avoid a linear URL scan for every base in the inheritance chain.
@@ -85,12 +129,16 @@ impl Fhir {
         let validator = FhirValidator::new_with_fhirpath(provider.clone(), engine.clone());
         Ok(Self {
             engine,
+            #[cfg(feature = "mapping")]
+            mapping: crate::mapping::Mapping::new(&release, resources)?,
             validator,
             provider,
             model,
         })
     }
-
+}
+#[wasm_bindgen]
+impl Fhir {
     /// Evaluate a FHIRPath expression, on a resource when given. The result is an array.
     pub async fn evaluate(
         &self,
