@@ -28,7 +28,7 @@ assert.equal(filename, name.slice(1).replace("/", "-") + "-" + source.version + 
 const consumer = mkdtempSync(resolve("package-test-"));
 try {
   execFileSync("npm", [
-    "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", resolve(filename),
+    "--prefix", consumer, "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", resolve(filename),
   ], { cwd: consumer });
   const root = join(consumer, "node_modules", name);
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));

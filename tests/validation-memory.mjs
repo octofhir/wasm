@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import api from "../pkg-node/octofhir_wasm.js";
 
-const bytes = () => api.__wasm.memory.buffer.byteLength;
+// The validation assertions also run with bindings that hide linear memory.
+const bytes = () => api.__wasm?.memory?.buffer?.byteLength ?? null;
 const fhir = await api.Fhir.create("R4", []);
 try {
   const extras = Object.fromEntries(Array.from({ length: 12 }, (_, i) => ["extra" + i, "x"]));
@@ -27,7 +28,7 @@ try {
   assert.deepEqual(results[2], expected[1]);
   console.log(JSON.stringify({
     node: process.version, records: records.length,
-    beforeBytes: before, afterBytes: after, growthBytes: after - before,
+    beforeBytes: before, afterBytes: after, growthBytes: after === null || before === null ? null : after - before,
   }));
 } finally {
   fhir.free();
