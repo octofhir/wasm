@@ -7,7 +7,8 @@ use octofhir_fhirschema::{
     ValidationResult, get_schemas, translate,
 };
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
@@ -79,7 +80,9 @@ fn optional_resources(value: JsValue) -> Result<Vec<Value>, JsError> {
 impl Fhir {
     async fn build(release: String, resources: Vec<Value>) -> Result<Self, JsError> {
         let (version, model_version) = versions(&release)?;
-        let mut schemas: HashMap<String, FhirSchema> = get_schemas(version).clone();
+        // Core-only and mapping-only instances can borrow the embedded model.
+        // Copy definitions on first write so profiles stay local to this instance.
+        let mut schemas = Cow::Borrowed(get_schemas(version));
         let mut urls: HashSet<_> = schemas.values().map(|s| s.url.clone()).collect();
         for resource in &resources {
             match resource["resourceType"].as_str() {
@@ -106,12 +109,12 @@ impl Fhir {
                 )));
             }
             let schema = translate(definition, None).map_err(failure)?;
-            schemas.insert(schema.url.clone(), schema);
+            schemas.to_mut().insert(schema.url.clone(), schema);
         }
         // All aliases of a definition share the same allocation. The explicit
         // keys avoid a linear URL scan for every base in the inheritance chain.
         let mut provider = InMemorySchemaProvider::new();
-        for (key, schema) in &schemas {
+        for (key, schema) in schemas.iter() {
             let shared = Arc::new(schema.clone());
             provider.add_schema(key, shared.clone());
             provider.add_schema(&schema.url, shared.clone());
@@ -120,7 +123,10 @@ impl Fhir {
             }
         }
         let provider = Arc::new(provider);
-        let model = Arc::new(FhirSchemaModelProvider::new(schemas, model_version));
+        let model = Arc::new(match schemas {
+            Cow::Borrowed(_) => FhirSchemaModelProvider::from_embedded(version),
+            Cow::Owned(schemas) => FhirSchemaModelProvider::new(schemas, model_version),
+        });
         let engine = Arc::new(
             FhirPathEngine::new(Arc::new(create_function_registry()), model.clone())
                 .await

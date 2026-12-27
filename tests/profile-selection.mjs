@@ -24,6 +24,15 @@ export async function checkProfileSelection(api, version) {
   ];
   try {
     const base = await fhir.validateMany(inputs);
+    // A core-only instance must not inherit a profile from another instance.
+    const core = await api.Fhir.create(version, []);
+    try {
+      assert.deepEqual(await core.validateMany(inputs), base);
+      await assert.rejects(core.validate(patient, birth.url), /Unknown profile/);
+      assert.deepEqual(await core.evaluate("Patient.id", patient), ["test"]);
+    } finally {
+      core.free();
+    }
     const json = JSON.stringify(inputs);
     assert.deepEqual(await fhir.validateManyJson(json), base);
     assert.deepEqual(await fhir.validateManyJson("[]"), []);
