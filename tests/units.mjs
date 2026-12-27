@@ -21,8 +21,21 @@ export function checkUnits(api) {
     const input = new Float64Array(readings);
     const expected = input.map(value => api.ucumConvert(value, from, to));
     assert.deepEqual(api.ucumConvertMany(input, from, to), expected);
+    const converter = new api.UcumConverter(from, to);
+    try {
+      const bad = new Float64Array([readings[0], NaN]);
+      const original = bad.slice();
+      assert.deepEqual(converter.convertMany(input), expected);
+      assert.throws(() => converter.convertMany(bad), /values\[1\]/);
+      assert.deepEqual(bad, original);
+      assert.deepEqual(converter.convertMany(new Float64Array()), new Float64Array());
+      assert.deepEqual(converter.convertMany(input), expected);
+    } finally {
+      converter.free();
+    }
     assert.deepEqual(input, new Float64Array(readings));
   }
+  assert.throws(() => new api.UcumConverter("mg", "s"));
   const readings = new Float64Array([NaN, 36, 72, Infinity]);
   assert.deepEqual(api.ucumConvertMany(readings.subarray(1, 3), "km/h", "m/s"), new Float64Array([10, 20]));
   assert.deepEqual(api.ucumConvertMany([1, 2], "[IU]/mL", "[IU]/L"), new Float64Array([1000, 2000]));

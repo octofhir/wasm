@@ -39,6 +39,8 @@ try {
   assert.match(types, /\bvalidateManyJson\(/);
   assert.match(types, /\bucumAnalyse\([^)]*\): UcumAnalysis;/);
   assert.match(types, /\bucumConvertMany\([^)]*\): Float64Array;/);
+  assert.match(types, /export class UcumConverter\b/);
+  assert.match(types, /\bconvertMany\(values: Float64Array \| number\[\]\): Float64Array;/);
   const api = await import(pathToFileURL(join(root, manifest.module ?? manifest.main)));
   await api.default({ module_or_path: readFileSync(join(root, "octofhir_wasm_bg.wasm")) });
   checkUnits(api);

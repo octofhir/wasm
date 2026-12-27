@@ -23,14 +23,37 @@ pub fn ucum_convert(value: f64, from: &str, to: &str) -> Result<f64, JsError> {
 /// Convert one series using a single unit pair. Even an empty series checks the units.
 /// Wasm owns a copy of the input, so errors never change the caller's array.
 #[wasm_bindgen(js_name = ucumConvertMany)]
-pub fn ucum_convert_many(mut values: Vec<f64>, from: &str, to: &str) -> Result<Vec<f64>, JsError> {
-    let converter = octofhir_ucum::UnitConverter::new(from, to).map_err(failure)?;
-    for (index, value) in values.iter_mut().enumerate() {
-        *value = converter
-            .convert(*value)
-            .map_err(|error| failure(format_args!("values[{index}]: {error}")))?;
+pub fn ucum_convert_many(values: Vec<f64>, from: &str, to: &str) -> Result<Vec<f64>, JsError> {
+    UcumConverter::new(from, to)?.convert_many(values)
+}
+
+/// Reuse one UCUM pair across multiple blocks. Call free() after the last block.
+#[wasm_bindgen]
+pub struct UcumConverter {
+    inner: octofhir_ucum::UnitConverter,
+}
+
+#[wasm_bindgen]
+impl UcumConverter {
+    /// Parse and check both unit codes once.
+    #[wasm_bindgen(constructor)]
+    pub fn new(from: &str, to: &str) -> Result<UcumConverter, JsError> {
+        Ok(Self {
+            inner: octofhir_ucum::UnitConverter::new(from, to).map_err(failure)?,
+        })
     }
-    Ok(values)
+
+    /// Return a new array. A failed conversion leaves the converter reusable.
+    #[wasm_bindgen(js_name = convertMany)]
+    pub fn convert_many(&self, mut values: Vec<f64>) -> Result<Vec<f64>, JsError> {
+        for (index, value) in values.iter_mut().enumerate() {
+            *value = self
+                .inner
+                .convert(*value)
+                .map_err(|error| failure(format_args!("values[{index}]: {error}")))?;
+        }
+        Ok(values)
+    }
 }
 
 #[wasm_bindgen(typescript_custom_section)]
