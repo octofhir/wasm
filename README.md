@@ -152,7 +152,7 @@ include only the corresponding definitions.
 
 ## Build only the engines you need
 
-Feature switches are available since 0.1.5. For `validateManyJson`, build from this checkout.
+Feature switches are available since 0.1.5. `validateManyJson` and `ucumConvertMany` are available since 0.1.7.
 
 | Cargo feature | JavaScript exports |
 | --- | --- |

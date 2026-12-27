@@ -1,6 +1,6 @@
 [package]
 name = "octofhir-wasm"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 rust-version = "1.98"
 authors = ["OctoFHIR Team"]
@@ -25,13 +25,13 @@ runtime = ["dep:uuid", "dep:wasm-bindgen-futures"]
 js-sys = { version = "0.3", optional = true }
 tar = { version = "0.4.47", optional = true, default-features = false }
 flate2 = { version = "1", optional = true }
-fml-check = { optional = true, version = "0.2.8", default-features = false, features = ["fhirschema"] }
-fml-engine = { optional = true, version = "0.2.8", default-features = false, features = ["fhirpath"] }
-fml-model = { optional = true, version = "0.2.8" }
-fml-lsp = { optional = true, version = "0.2.8" }
-fml-syntax = { optional = true, version = "0.2.8" }
-octofhir-fhirpath = { optional = true, version = "0.5.16", default-features = false }
-octofhir-fhirschema = { optional = true, version = "0.4.2", default-features = false }
+fml-check = { optional = true, version = "0.2.9", default-features = false, features = ["fhirschema"] }
+fml-engine = { optional = true, version = "0.2.9", default-features = false, features = ["fhirpath"] }
+fml-model = { optional = true, version = "0.2.9" }
+fml-lsp = { optional = true, version = "0.2.9" }
+fml-syntax = { optional = true, version = "0.2.9" }
+octofhir-fhirpath = { optional = true, version = "0.5.17", default-features = false }
+octofhir-fhirschema = { optional = true, version = "0.4.3", default-features = false }
 octofhir-sof = { optional = true, version = "0.3.5", default-features = false }
 octofhir-ucum = { version = "0.9.5", optional = true, default-features = false, features = ["platform-math"] }
 serde = "1"
