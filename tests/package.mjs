@@ -37,6 +37,8 @@ try {
   const types = readFileSync(join(root, manifest.types), "utf8");
   assert.match(types, /\bvalidateMany\(/);
   assert.match(types, /\bvalidateManyJson\(/);
+  assert.match(types, /\bucumAnalyse\([^)]*\): UcumAnalysis;/);
+  assert.match(types, /\bucumConvertMany\([^)]*\): Float64Array;/);
   const api = await import(pathToFileURL(join(root, manifest.module ?? manifest.main)));
   await api.default({ module_or_path: readFileSync(join(root, "octofhir_wasm_bg.wasm")) });
   checkUnits(api);

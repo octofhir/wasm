@@ -948,9 +948,9 @@ dependencies = [
 
 [[package]]
 name = "octofhir-ucum"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d1241d6e522b57a8db2684f768a128994d1565f91a5ab3317e0768a0668e97a"
+checksum = "339b7805020d5081faa67dee3044b13360624e8253d59cc72b50d47461a024ea"
 dependencies = [
  "hashbrown 0.17.1",
  "libm",

@@ -79,7 +79,8 @@ to its target profile.
 | `fmlTransform(text, input, version)` | `{target, log, warnings, produced}` |
 | `fmlFormat(text)`, `fmlCompile(text, version)`, `fmlPrint(structureMap)` | FML formatted, compiled to a StructureMap (R4 form for `R4` and `R4B`), and a StructureMap printed as FML |
 | `new FmlLanguageServer(version)`, `.handle(message)` | The FML language server for an editor in the page: takes an LSP message, returns the replies |
-| `ucumValidate(unit)`, `ucumComparable(left, right)` | UCUM |
+| `ucumValidate(unit)`, `ucumComparable(left, right)` | Check UCUM codes and compatibility |
+| `ucumConvert(value, from, to)`, `ucumConvertMany(values, from, to)` | Convert a measurement or a series |
 
 Failures reject with an `Error`.
 
@@ -158,7 +159,7 @@ Feature switches are available since 0.1.5. For `validateManyJson`, build from t
 | `fhir` | `Fhir.create`, `evaluate`, `validate`, `validateMany` and `validateManyJson` |
 | `views` | `runView` |
 | `mapping` | Mapping functions and `FmlLanguageServer` |
-| `units` | `ucumValidate`, `ucumComparable`, `ucumAnalyse` and `ucumConvert` |
+| `units` | `ucumValidate`, `ucumComparable`, `ucumAnalyse`, `ucumConvert` and `ucumConvertMany` |
 
 The default enables all four. For a stand-alone converter, build with only
 `units`. The resulting module has no FHIR definitions or mapping engine.
@@ -168,15 +169,30 @@ wasm-pack build --release --target web --out-dir pkg --locked --no-default-featu
 ```
 
 ```js
-import init, { ucumAnalyse, ucumConvert } from "./pkg/octofhir_wasm.js";
+import init, { ucumAnalyse, ucumConvert, ucumConvertMany } from "./pkg/octofhir_wasm.js";
 await init();
 console.log(ucumConvert(90, "km/h", "m/s")); // 25
+const readings = new Float64Array([18, 36, 90]);
+console.log(ucumConvertMany(readings, "km/h", "m/s")); // Float64Array [5, 10, 25]
 console.log(ucumAnalyse("km/h").dimension); // L.T-1
 ```
 
 The analysis returns decimal factors as strings. Use `ucumConvert` for
 measurements, including temperatures and nonlinear units. Incompatible
 dimensions and non-finite inputs raise an error.
+
+For a series, `ucumConvertMany` prepares the unit pair once. Pass a
+`Float64Array` or an array of numbers. The returned `Float64Array` follows
+input order. The original array stays unchanged. An invalid reading throws
+with its zero-based index, for example `values[1]`. No partial result is
+returned. An empty array still checks the units.
+
+To compare scalar and batch calls locally, run these commands from the checkout.
+
+```sh
+wasm-pack build --release --target nodejs --out-dir target/units-node --locked --no-default-features --features units
+node tests/units-bench.mjs
+```
 
 ### Validate several resources
 
