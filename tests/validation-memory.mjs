@@ -30,6 +30,21 @@ try {
     node: process.version, records: records.length,
     beforeBytes: before, afterBytes: after, growthBytes: after === null || before === null ? null : after - before,
   }));
+
+  // A large attachment and an invalid sibling exercise independent root bindings.
+  const large = {
+    ...valid,
+    photo: [{ contentType: "application/octet-stream", data: "QUJD".repeat(524288) }],
+    contact: [{ name: { family: "Example" } }],
+  };
+  const badContact = { ...valid, contact: [{ gender: "male" }] };
+  const rows = [large, badContact, valid];
+  const reports = await fhir.validateMany(rows);
+  assert.equal(reports[0].valid, true);
+  assert.ok(reports[1].errors.some(e => e["constraint-key"] === "pat-1"));
+  for (const [i, row] of rows.entries()) {
+    assert.deepEqual(reports[i], await fhir.validate(row));
+  }
 } finally {
   fhir.free();
 }

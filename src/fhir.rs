@@ -175,7 +175,7 @@ impl Fhir {
     ) -> Result<JsValue, JsError> {
         let resource = from_js(resource)?;
         let profile = self.resolve(profile.as_deref()).await?;
-        to_js(&self.validate_one(&resource, profile.as_ref()).await?)
+        to_js(&self.validate_one(resource, profile.as_ref()).await?)
     }
 
     /// Validate an array in input order with one JS-to-Wasm call. Reuses the
@@ -194,7 +194,7 @@ impl Fhir {
         // after validation to make its storage available for later reports.
         let mut results = Vec::with_capacity(resources.len());
         for resource in resources {
-            results.push(self.validate_one(&resource, profile.as_ref()).await?);
+            results.push(self.validate_one(resource, profile.as_ref()).await?);
         }
         to_js(&results)
     }
@@ -251,7 +251,7 @@ impl Fhir {
 
     async fn validate_one(
         &self,
-        resource: &Value,
+        resource: Value,
         profile: Option<&ResolvedProfile>,
     ) -> Result<ValidationResult, JsError> {
         let kind = resource["resourceType"]
@@ -271,7 +271,11 @@ impl Fhir {
                 schemas.push(profile.url.clone());
             }
         }
-        let result = self.validator.validate(resource, schemas).await;
+        // Share the owned input with FHIRPath's root binding instead of cloning its JSON.
+        let result = self
+            .validator
+            .validate_shared(&Arc::new(resource), schemas)
+            .await;
         if profile.is_some()
             && let Some(warning) = result
                 .warnings
