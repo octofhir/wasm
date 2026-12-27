@@ -48,7 +48,10 @@ export async function checkMapping(api, fhir, version, rounds = 0) {
     }
     run.push(run.shift());
   }
-  if (rounds === 0) await checkAlias(api, fhir, version);
+  if (rounds === 0) {
+    await checkAlias(api, fhir, version);
+    await checkRecordScope(api, fhir, version);
+  }
   return samples;
 }
 
@@ -70,5 +73,28 @@ async function checkAlias(api, fhir, version) {
     [compiled, withId, selected], [text, withoutId, empty],
   ]) {
     assert.deepEqual(await fhir.fmlTransform(map, input), { target, log: [], warnings: [], produced: [] });
+  }
+}
+
+// Alternate outer bindings without changing the candidate names or the compiled map.
+async function checkRecordScope(api, fhir, version) {
+  const text = source.replace("use = 'official'", "n.family = src.id and family = %n.family");
+  const compiled = api.fmlCompile(text, version);
+  const name = [
+    { ...official, family: "A" },
+    { ...other, family: "B" },
+    { family: "A", given: ["Last"] },
+  ];
+  const snapshot = structuredClone(name);
+  for (const [id, map, indexes] of [
+    ["A", text, [0, 2]], ["B", compiled, [1]], ["C", text, []], ["A", compiled, [0, 2]],
+  ]) {
+    const input = { resourceType: "Patient", id, name };
+    const target = { resourceType: "Patient", id };
+    if (indexes.length) target.name = indexes.map(index => snapshot[index]);
+    const result = await fhir.fmlTransform(map, input);
+    assert.deepEqual(result, { target, warnings: [], log: [], produced: [] });
+    if (id === "A") result.target.name[0]._given[2].extension[0].valueCode = "changed";
+    assert.deepEqual(input, { resourceType: "Patient", id, name: snapshot });
   }
 }
