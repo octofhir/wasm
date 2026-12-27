@@ -48,5 +48,27 @@ export async function checkMapping(api, fhir, version, rounds = 0) {
     }
     run.push(run.shift());
   }
+  if (rounds === 0) await checkAlias(api, fhir, version);
   return samples;
+}
+
+// A filter can read the current HumanName, its alias and the enclosing Patient.
+async function checkAlias(api, fhir, version) {
+  const text = source.replace(
+    "where (use = 'official')",
+    "where (src.id.exists() and family = n.family and n.use = 'official') check (family = %n.family)",
+  );
+  const compiled = api.fmlCompile(text, version);
+  const last = { ...official, family: "Last" };
+  const name = [official, { ...other, family: "Skip" }, last];
+  const withId = { resourceType: "Patient", id: "p", name };
+  const withoutId = { resourceType: "Patient", name };
+  const selected = { resourceType: "Patient", id: "p", name: structuredClone([official, last]) };
+  const empty = { resourceType: "Patient" };
+  for (const [map, input, target] of [
+    [text, withId, selected], [compiled, withoutId, empty],
+    [compiled, withId, selected], [text, withoutId, empty],
+  ]) {
+    assert.deepEqual(await fhir.fmlTransform(map, input), { target, log: [], warnings: [], produced: [] });
+  }
 }
