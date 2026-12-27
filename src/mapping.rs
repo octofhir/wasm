@@ -150,6 +150,7 @@ mod context {
         maps: MapSet,
         concepts: ConceptMapSet,
         version: Release,
+        expressions: std::cell::OnceCell<FhirPathExpressions>,
     }
 
     impl Mapping {
@@ -181,6 +182,7 @@ mod context {
                 maps,
                 concepts,
                 version,
+                expressions: std::cell::OnceCell::new(),
             })
         }
     }
@@ -223,12 +225,19 @@ mod context {
                 fml_model::from_json(from_js(source)?).map_err(failure)?
             };
             let ctx = &self.mapping;
-            let expressions = FhirPathExpressions::with_templates(
-                ctx.version,
-                ctx.definitions.template_profiles().clone(),
-            )
-            .await
-            .map_err(failure)?;
+            // The release and template profiles are fixed for this Fhir instance.
+            // Never hold a borrow across initialization or cache a failed attempt.
+            let expressions = if let Some(expressions) = ctx.expressions.get() {
+                expressions.clone()
+            } else {
+                let fresh = FhirPathExpressions::with_templates(
+                    ctx.version,
+                    ctx.definitions.template_profiles().clone(),
+                )
+                .await
+                .map_err(failure)?;
+                ctx.expressions.get_or_init(|| fresh).clone()
+            };
             let output = Engine::new(ctx.definitions.as_ref(), expressions)
                 .with_maps(&ctx.maps)
                 .with_concept_maps(&ctx.concepts)

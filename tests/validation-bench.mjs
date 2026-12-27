@@ -1,0 +1,77 @@
+// Node R4 build. One shared instance, distinct records and complete result comparisons.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import api from "../pkg-node/octofhir_wasm.js";
+
+const require = createRequire(import.meta.url);
+const profile = require("./birth-date-profile.json");
+const patient = require("./patient.json");
+const { birthDate, ...missing } = patient;
+const fixtures = [
+  patient,
+  missing,
+  { ...patient, contact: [{ gender: "female" }] },
+  { ...patient, managingOrganization: { reference: "Organization?identifier" } },
+];
+const records = Array.from({ length: 67 }, (_, i) => ({
+  ...structuredClone(fixtures[i % fixtures.length]), id: "test-" + i,
+}));
+const fhir = await api.Fhir.create("R4", [profile]);
+
+async function validate(size, key) {
+  const results = [];
+  if (!size) {
+    for (const resource of records) results.push(await fhir.validate(resource, key));
+  } else {
+    for (let i = 0; i < records.length; i += size) {
+      results.push(...await fhir.validateMany(records.slice(i, i + size), key));
+    }
+  }
+  return results;
+}
+
+try {
+  const exact = profile.url + "|" + profile.version;
+  const expected = await validate(0, exact);
+  const base = await validate(0);
+  assert.deepEqual(expected.slice(0, 4).map(r => r.valid), [true, false, false, false]);
+  assert.ok(expected[1].errors.some(e => e.type === "FS1011"));
+  assert.ok(expected[2].errors.some(e => e["constraint-key"] === "pat-1"));
+  assert.ok(expected[3].errors.some(e => e.type === "FS1014"));
+  assert.equal(base[1].valid, true);
+  const explicit = await validate(0, profile.baseDefinition);
+  const cases = [
+    ["single", 0, exact, expected],
+    ["batch8", 8, exact, expected],
+    ["batch32", 32, exact, expected],
+    ["batchAll", records.length, exact, expected],
+    ["implicitCore", 32, undefined, base],
+    ["explicitCore", 32, profile.baseDefinition, explicit],
+  ];
+  const samples = Object.fromEntries(cases.map(([name]) => [name, []]));
+  for (let round = 0; round <= 12; round++) {
+    for (const [name, size, key, reference] of cases) {
+      const start = performance.now();
+      const results = await validate(size, key);
+      const elapsed = performance.now() - start;
+      assert.deepEqual(results, reference, name);
+      if (round) samples[name].push(elapsed);
+    }
+    cases.push(cases.shift());
+  }
+  const medianMs = {};
+  for (const [name, times] of Object.entries(samples)) {
+    const sorted = [...times].sort((a, b) => a - b);
+    const mid = sorted.length / 2;
+    medianMs[name] = (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+  // Selecting the resource's own core definition must not repeat issues.
+  assert.deepEqual(explicit, base);
+  const errorCount = rows => rows.reduce((sum, r) => sum + r.errors.length, 0);
+  console.log(JSON.stringify({
+    node: process.version, records: records.length, medianMs, samples,
+    implicitCoreErrors: errorCount(base), explicitCoreErrors: errorCount(explicit),
+  }));
+} finally {
+  fhir.free();
+}

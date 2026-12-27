@@ -2,6 +2,8 @@
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { checkUnits } from "./units.mjs";
+import { checkProfileSelection } from "./profile-selection.mjs";
+import { checkPatient } from "./patient.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -16,25 +18,7 @@ const patient = {
   name: [{ family: "Doe", given: ["Ann"] }],
 };
 
-const profile = {
-  resourceType: "StructureDefinition",
-  url: "http://example.org/StructureDefinition/named",
-  name: "Named",
-  version:"1.2.0",
-  status: "active",
-  fhirVersion: "4.0.1",
-  kind: "resource",
-  abstract: false,
-  type: "Patient",
-  baseDefinition: "http://hl7.org/fhir/StructureDefinition/Patient",
-  derivation: "constraint",
-  differential: {
-    element: [
-      { id: "Patient", path: "Patient" },
-      { id: "Patient.birthDate", path: "Patient.birthDate", min: 1 },
-    ],
-  },
-};
+const profile = require("./birth-date-profile.json");
 
 checkUnits(require("../pkg-node/octofhir_wasm.js"));
 console.log("ucum ok");
@@ -49,8 +33,10 @@ const table = await runView(view, [patient]);
 assert.deepEqual(table.rows, [{ id: "p", gender: "female" }]);
 console.log("view ok");
 
+await checkProfileSelection(require("../pkg-node/octofhir_wasm.js"), "R4");
 const started = performance.now();
 const fhir = await Fhir.create("R4", [profile]);
+await checkPatient(fhir);
 console.log("create", Math.round(performance.now() - started), "ms");
 
 assert.deepEqual(await fhir.evaluate("name.given.first()", patient), ["Ann"]);
@@ -77,6 +63,9 @@ await assert.rejects(() => incomplete.validate(profiled, exact), /Unknown baseDe
 incomplete.free();
 const inputs = [patient, profiled, {...patient,nonsense:1}];
 assert.deepEqual(await fhir.validateMany(inputs,exact), await Promise.all(inputs.map(p=>fhir.validate(p,exact))));
+await assert.rejects(() => fhir.validateMany([profiled, {}, patient], exact), /resourceType/);
+await assert.rejects(() => fhir.validateMany([profiled, {resourceType:"Observation"}], exact), /constrains Patient/);
+assert.deepEqual(await fhir.validateMany([profiled], exact), [await fhir.validate(profiled, exact)]);
 assert.deepEqual(await fhir.validateMany([]), []);
 await assert.rejects(() => fhir.validateMany({}), /array/);
 await assert.rejects(() => fhir.validateMany([], "http://example.org/missing"), /Unknown profile/);

@@ -11,25 +11,60 @@ The FHIR definitions of R4, R4B, R5 and R6 are inside: nothing is fetched, and n
 page. That makes it fit for tools that handle patient data in the browser, for editors, and for
 documentation with examples that really run.
 
+## Evaluate and validate a Patient
+
+Run this ES module in a browser with a bundler that serves the package's Wasm file.
+Create the engine once for the selected FHIR version and reuse it across requests.
+
 ```js
-import init, { Fhir, runView, fmlCheck, fmlTransform, ucumValidate } from "@octofhir/wasm";
+import init, { Fhir } from "@octofhir/wasm";
 
 await init();
-const fhir = await Fhir.create("R4", [profile]);   // profiles are optional
-
-await fhir.evaluate("name.given.first()", patient);
-await fhir.validate(patient, profile.url);
-await runView(viewDefinition, [patient]);
-fmlCheck(mapText, "R4");
-await fmlTransform(mapText, patient, "R4");
-ucumValidate("mg/dL");
+const fhir = await Fhir.create("R4", []);
+try {
+  const patient = {
+    resourceType: "Patient",
+    name: [{
+      given: ["Ann", "Marie", null],
+      _given: [null, null, {
+        extension: [{
+          url: "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+          valueCode: "unknown",
+        }],
+      }],
+    }],
+    birthDate: "1990-02-04",
+  };
+  console.log(await fhir.evaluate("name.given.where(hasValue())", patient)); // ["Ann", "Marie"]
+  console.log(await fhir.evaluate("Patient.birthDate.pathname(true)", patient)); // ["Patient.birthDate"]
+  const [valid, invalid] = await fhir.validateMany([
+    patient,
+    { ...patient, contact: [{ gender: "female" }] },
+  ]);
+  console.log(valid.valid); // true
+  console.log(invalid.errors.map(e => e["constraint-key"])); // ["pat-1"]
+} finally {
+  fhir.free();
+}
 ```
+
+A primitive can carry an extension even when its value is missing. In this
+example, the third given name has a null placeholder
+paired with an entry in `_given`. Use `name.given.where(hasValue())` for just the
+two strings, or `name.given.extension.value` to read the absence reason.
+
+Validation checks reference structure and conditional query syntax locally.
+A valid result does not establish that an external resource exists or conforms
+to its target profile.
+
+## API
 
 | Function | Result |
 |---|---|
 | `Fhir.create(version, profiles?)` | `R4`, `R4B`, `R5` or `R6`, with StructureDefinitions to validate against |
 | `fhir.evaluate(expression, resource?)` | FHIRPath: an array of values |
 | `fhir.validate(resource, profile?)` | `{valid, errors, warnings}`. Code bindings are not checked: that takes a terminology server |
+| `fhir.validateMany(resources, profile?)` | One validation result per resource in input order |
 | `runView(view, resources)` | SQL on FHIR: `{columns, rows}` |
 | `fmlCheck(text, version)` | FML diagnostics: syntax, paths and types |
 | `fmlTransform(text, input, version)` | `{target, log, warnings, produced}` |
@@ -45,26 +80,39 @@ Use a browser File or an HTTP response containing a FHIR npm package. The module
 reads gzip/tar bytes directly in memory. No registry or filesystem is needed.
 
 ```js
-import init, { Fhir, readPackage } from "@octofhir/wasm";
+import init, { Fhir, fmlCompile } from "@octofhir/wasm";
 await init();
-const bytes = new Uint8Array(await file.arrayBuffer());
-const { manifest, resources } = readPackage(bytes);
-console.log(manifest.name, manifest.dependencies, resources.length);
 
-const fhir = await Fhir.fromPackages("R4", [bytes]);
-try {
-  const diagnostics = fhir.fmlCheck(mapText);
-  if (diagnostics.some(d => d.severity === "error")) throw Error(JSON.stringify(diagnostics));
-  const { target } = await fhir.fmlTransform(mapText, input);
-  const result = await fhir.validate(target, profileUrl);
-  console.log(result.valid);
-} finally {
-  fhir.free();
+async function* mapPatients(file, mapText, inputs, profileUrl) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const fhir = await Fhir.fromPackages("R4", [bytes]);
+  try {
+    const errors = fhir.fmlCheck(mapText).filter(d => d.severity === "error");
+    if (errors.length) throw Error(JSON.stringify(errors));
+    const map = fmlCompile(mapText, "R4");
+    for await (const input of inputs) {
+      const output = await fhir.fmlTransform(map, input);
+      const validation = await fhir.validate(output.target, profileUrl);
+      yield { output, validation };
+    }
+  } finally {
+    fhir.free();
+  }
 }
 ```
 
-- `readPackage(bytes)` returns the manifest and FHIR JSON resources directly in
-  `package/`. Subdirectories such as examples are skipped.
+Pass a File or Response, FML text, an iterable of records and the target
+profile URL. Consume the results with `for await...of`. Check `validation.valid`
+and `output.warnings` before accepting each target. A rejected transform stops
+the loop. Breaking out early also frees the instance.
+
+- Reuse one instance for records that share a release and guide set. The first
+  instance transform initializes the FHIRPath engine for that guide set. Later
+  transforms reuse it with fresh input, variables and targets. Create separate
+  instances when two guides define different maps at the same URL.
+- For inspection alone, `readPackage(bytes)` returns the manifest and FHIR JSON
+  resources directly in `package/`. Subdirectories such as examples are skipped.
+  Calling it before `fromPackages` would unpack the same archive twice.
 - `Fhir.fromPackages(version, [igBytes, dependencyBytes], extraResources?)`
   builds a new instance. Supply dependencies explicitly, leaving out the embedded
   core. It checks the declared FHIR release when present. There is no automatic
@@ -133,7 +181,13 @@ try {
 }
 ```
 
-The results follow input order. An invalid resource has its own validation
+When checking only core rules, omit the second argument. The resource type
+already selects the core schema. Pass the URL when you need an additional
+profile, even if it appears in `meta.profile`.
+
+For large inputs, send bounded slices to `validateMany` and consume each
+result array before requesting the next. Each call transfers the full slice
+and resolves the selected profile once. The results follow input order. An invalid resource has its own validation
 issues. Invalid arguments such as a missing resource type reject the request.
 An explicit profile can be a canonical URL or `URL|version`. A missing profile
 or base, wrong version or mismatched resource type also rejects the request.
@@ -154,7 +208,31 @@ OCTOFHIR_FHIR_VERSIONS=R4 wasm-pack build --release --target web --out-dir pkg
 ```sh
 wasm-pack build --dev --target nodejs --out-dir pkg-node
 node tests/smoke.mjs
+node tests/mapping-bench.mjs R4
+node tests/validation-bench.mjs
+node tests/primitive-bench.mjs R4
 ```
+
+The primitive benchmark times three ways to look for a given name with a
+scalar value. It tests an early match, a late match and no match across
+64 HumanName entries. Each call includes JS-to-Wasm input conversion.
+`name.given.exists()` also counts extension-only entries. Use
+`name.given.exists(hasValue())` when you need an actual value.
+
+The R4 validation benchmark compares individual calls with batches of 8, 32
+and all 67 records. It checks complete results against individual calls for
+each profile selection, including the final partial batch. Timings are in
+milliseconds for all 67 records. The two core-only cases report raw error
+counts separately to expose duplicate diagnostics.
+
+For batch mapping timings, repeat the Node build with `--release` in place of
+`--dev`. The benchmark checks complete outputs for two alternating Patients,
+including an extension-only given name and a filter with no matches. It rotates
+the order of three calls over 21 measured rounds after one warm-up round.
+JSON output reports median milliseconds per record. Instance creation and
+`fmlCompile` happen before timing. Passing a StructureMap still transfers and
+decodes JSON on each call. Compare the results with your own map and release
+before choosing between text and StructureMap input.
 
 `tests/browser.html` runs the web build in a browser.
 

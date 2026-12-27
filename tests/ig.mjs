@@ -19,13 +19,15 @@ function pack(name, resources, version = "4.0.1") {
 }
 
 export async function checkIG({Fhir, readPackage, fmlCompile}, profile) {
-  const lib = fmlCompile(`map "http://example.org/lib" = "lib"
+  const library = field => fmlCompile(`map "http://example.org/lib" = "lib"
 group Copy(source src, target tgt) {
-  src.dob as d -> tgt.birthDate = d "date";
+  src.${field} as d where ($this.exists()) -> tgt.birthDate = d "date";
 }`, "R4");
-  const cm = {resourceType:"ConceptMap", url:"http://example.org/sex",
+  const concepts = code => ({resourceType:"ConceptMap", url:"http://example.org/sex",
     group:[{source:"http://example.org/codes", target:"http://hl7.org/fhir/administrative-gender",
-      element:[{code:"F", target:[{code:"female", equivalence:"equivalent"}]}]}]};
+      element:[{code:"F", target:[{code, equivalence:"equivalent"}]}]}]});
+  const lib = library("dob");
+  const cm = concepts("female");
   const ig = pack("test.ig", {profile, lib});
   const dep = pack("test.dep", {cm});
   const info = readPackage(ig);
@@ -62,6 +64,33 @@ group Main(source src, target tgt : Patient) {
   src.sex as g -> tgt.gender = translate(g, 'http://example.org/sex', 'code') "gender";
 }`;
   const source = {person:{dob:"2000-01-02"},sex:"F"};
+  // Same canonical URLs, different group implementation and translation table.
+  const alternate = await Fhir.create("R4", [library("alternateDate"), concepts("unknown")]);
+  try {
+    const input = { person: { ...source.person, alternateDate: "1999-12-31" }, sex: "F" };
+    const broken = map.replace("Copy(p,tgt)", "Missing(p,tgt)");
+    const [first, second, failure, traced] = await Promise.allSettled([
+      ctx.fmlTransform(map, input),
+      alternate.fmlTransform(fmlCompile(map, "R4"), input),
+      ctx.fmlTransform(broken, input),
+      alternate.fmlTransform(broken, input, true),
+    ]);
+    assert.equal(first.status, "fulfilled");
+    assert.equal(second.status, "fulfilled");
+    assert.deepEqual(first.value.target, {resourceType:"Patient", birthDate:"2000-01-02", gender:"female"});
+    assert.deepEqual(second.value.target, {resourceType:"Patient", birthDate:"1999-12-31", gender:"unknown"});
+    assert.equal(failure.status, "rejected");
+    assert.match(failure.reason.message, /Missing/);
+    assert.equal(traced.status, "fulfilled");
+    assert.match(traced.value.error, /Missing/);
+    assert.equal(traced.value.trace.parameter.find(p => p.name === "traceStatus")?.valueCode, "stopped");
+    // Neither a partial target nor debug mode should survive the failed call.
+    assert.deepEqual(await alternate.fmlTransform(map, source), {
+      target: {resourceType:"Patient", gender:"unknown"}, produced: [], warnings: [], log: [],
+    });
+  } finally {
+    alternate.free();
+  }
   const result = await ctx.fmlTransform(map,source,true);
   assert.deepEqual(result.target, {resourceType:"Patient", birthDate:"2000-01-02", gender:"female"},JSON.stringify(result.error));
   assert.ok(result.trace.parameter.some(p=>p.name==="trace"));

@@ -175,7 +175,7 @@ impl Fhir {
     ) -> Result<JsValue, JsError> {
         let resource = from_js(resource)?;
         let profile = self.resolve(profile.as_deref()).await?;
-        to_js(&self.validate_one(&resource, profile.as_deref()).await?)
+        to_js(&self.validate_one(&resource, profile.as_ref()).await?)
     }
 
     /// Validate an array in input order with one JS-to-Wasm call. Reuses the
@@ -193,16 +193,21 @@ impl Fhir {
         let profile = self.resolve(profile.as_deref()).await?;
         let mut results = Vec::with_capacity(resources.len());
         for resource in resources {
-            results.push(self.validate_one(resource, profile.as_deref()).await?);
+            results.push(self.validate_one(resource, profile.as_ref()).await?);
         }
         to_js(&results)
     }
 }
 
+struct ResolvedProfile {
+    schema: Arc<FhirSchema>,
+    is_core: bool,
+}
+
 impl Fhir {
     // General resource validation treats missing profile canonicals as a
     // warning. A caller that explicitly asked for one expects it to run.
-    async fn resolve(&self, profile: Option<&str>) -> Result<Option<Arc<FhirSchema>>, JsError> {
+    async fn resolve(&self, profile: Option<&str>) -> Result<Option<ResolvedProfile>, JsError> {
         let Some(key) = profile else { return Ok(None) };
         let requested = self
             .provider
@@ -230,27 +235,40 @@ impl Fhir {
                 .await
                 .ok_or_else(|| failure(format!("Unknown baseDefinition {base} for {key}")))?;
         }
-        Ok(Some(requested))
+        // The type name and canonical aliases of a core definition share one Arc.
+        // Resolve this once per batch. Profiles with the same type have their own Arc.
+        let is_core = self
+            .provider
+            .get_schema(&requested.type_name)
+            .await
+            .is_some_and(|core| Arc::ptr_eq(&core, &requested));
+        Ok(Some(ResolvedProfile {
+            schema: requested,
+            is_core,
+        }))
     }
 
     async fn validate_one(
         &self,
         resource: &Value,
-        profile: Option<&FhirSchema>,
+        profile: Option<&ResolvedProfile>,
     ) -> Result<ValidationResult, JsError> {
         let kind = resource["resourceType"]
             .as_str()
             .filter(|kind| !kind.is_empty())
             .ok_or_else(|| failure("The resource has no resourceType"))?;
         let mut schemas = vec![kind.to_owned()];
-        if let Some(profile) = profile {
+        if let Some(selected) = profile {
+            let profile = &selected.schema;
             if profile.type_name != kind {
                 return Err(failure(format!(
                     "{} constrains {}, received {kind}",
                     profile.url, profile.type_name
                 )));
             }
-            schemas.push(profile.url.clone());
+            if !selected.is_core {
+                schemas.push(profile.url.clone());
+            }
         }
         let result = self.validator.validate(resource, schemas).await;
         if profile.is_some()

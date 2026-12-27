@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const { fhirVersion, ...birth } = createRequire(import.meta.url)("./birth-date-profile.json");
+const active = {
+  ...birth,
+  name: "Active",
+  url: "http://example.org/StructureDefinition/active",
+  differential: { element: [
+    { id: "Patient", path: "Patient" },
+    { id: "Patient.active", path: "Patient.active", min: 1 },
+  ] },
+};
+
+export async function checkProfileSelection(api, version) {
+  const fhir = await api.Fhir.create(version, [birth, active]);
+  const patient = { resourceType: "Patient", id: "test" };
+  const inputs = [
+    { ...patient, active: false },
+    { ...patient, birthDate: "2001-01-01" },
+    { ...patient, contact: [{ gender: "male" }, { gender: "female" }] },
+    { ...patient, managingOrganization: { reference: "Organization?identifier" } },
+    { ...patient, nonsense: 1 },
+  ];
+  try {
+    const base = await fhir.validateMany(inputs);
+    assert.deepEqual(base.map(r => r.valid), [true, true, false, false, false]);
+    // Two failures of the same invariant at different locations must survive.
+    const contacts = base[2].errors.filter(e => e["constraint-key"] === "pat-1");
+    assert.deepEqual(contacts.map(e => e.path.at(-1)), ["contact[0]", "contact[1]"]);
+    assert.ok(base[3].errors.some(e => e.type === "FS1014"));
+    assert.ok(base[4].errors.some(e => e.type === "FS1001"));
+    for (const [profile, valid, field] of [
+      [birth, [false, true], "birthDate"],
+      [active, [true, false], "active"],
+    ]) {
+      const key = profile.url + "|" + profile.version;
+      const results = await fhir.validateMany(inputs, key);
+      assert.deepEqual(results.map(r => r.valid), [...valid, false, false, false]);
+      for (const index of [valid.indexOf(false), 2, 3, 4]) {
+        assert.ok(results[index].errors.some(e => e.type === "FS1011" && e.message.includes(field)));
+      }
+      for (const index of [2, 3, 4]) {
+        assert.ok(results[index].errors.some(e => e.type === base[index].errors[0].type));
+      }
+    }
+    await assert.rejects(fhir.validate({ resourceType: "Observation" }, birth.baseDefinition), /constrains Patient/);
+    assert.deepEqual(await fhir.validateMany(inputs, birth.baseDefinition), base, version);
+    assert.deepEqual(await fhir.validate(inputs[2], birth.baseDefinition), base[2], version);
+  } finally {
+    fhir.free();
+  }
+}

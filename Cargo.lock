@@ -33,12 +33,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.104"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
-
-[[package]]
 name = "ar_archive_writer"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -214,15 +208,6 @@ dependencies = [
  "stacker",
  "unicode-ident",
  "unicode-segmentation",
-]
-
-[[package]]
-name = "colored"
-version = "3.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
-dependencies = [
- "windows-sys",
 ]
 
 [[package]]
@@ -879,18 +864,16 @@ dependencies = [
 
 [[package]]
 name = "octofhir-fhirpath"
-version = "0.5.14"
+version = "0.5.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c906596f4636432f072260b4c5300b38909ee48df1a2ba378014c665d53c555e"
+checksum = "92ff47f4ba8927ea20011610e0ea9ade09ccb73466c7f470eee0ed6e251e03df"
 dependencies = [
- "anyhow",
  "ariadne",
  "async-recursion",
  "async-trait",
  "base64 0.23.1",
  "chrono",
  "chumsky",
- "colored",
  "futures-util",
  "hex",
  "html-escape",
@@ -920,9 +903,9 @@ dependencies = [
 
 [[package]]
 name = "octofhir-fhirschema"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d24199383680a6a760e66d37a5716c626230ec7921db7a1ddd33f529f0ee3431"
+checksum = "2891ce7ec9c50f5947e836d91a7c60cb4c089b9d95fd04637242d94ea62a1db9"
 dependencies = [
  "async-recursion",
  "async-trait",

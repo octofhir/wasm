@@ -5,6 +5,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkUnits } from "./units.mjs";
+import { checkMapping } from "./mapping.mjs";
+import { checkProfileSelection } from "./profile-selection.mjs";
+import { checkPrimitiveExists } from "./primitive-exists.mjs";
+import { checkPatient } from "./patient.mjs";
 
 const [directory, name] = process.argv.slice(2);
 const variants = new Map([
@@ -41,7 +45,11 @@ try {
       await assert.rejects(api.Fhir.create(version, []), new RegExp("This build has no " + version));
       continue;
     }
+    await checkProfileSelection(api, version);
     const fhir = await api.Fhir.create(version, []);
+    if (version === "R4") await checkPatient(fhir);
+    await checkPrimitiveExists(fhir);
+    await checkMapping(api, fhir, version);
     const context = await api.Fhir.fromPackages(version, []);
     const mapping = `map "http://example.org/simple" = "simple"
 uses "http://hl7.org/fhir/StructureDefinition/Patient" as target
