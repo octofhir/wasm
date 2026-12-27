@@ -187,12 +187,12 @@ input order. The original array stays unchanged. An invalid reading throws
 with its zero-based index, for example `values[1]`. No partial result is
 returned. An empty array still checks the units.
 
-When many small blocks use the same units, build from this checkout and
-reuse a converter. The constructor checks the unit pair. A bad reading
+Since 0.1.8, you can reuse a converter across small blocks with the same
+units. The constructor checks the unit pair. A bad reading
 rejects only its own block. Release the converter after the last block.
 
 ```js
-import init, { UcumConverter } from "./pkg/octofhir_wasm.js";
+import init, { UcumConverter } from "@octofhir/wasm";
 
 await init();
 const converter = new UcumConverter("mg/dL", "g/L");
