@@ -24,6 +24,11 @@ export async function checkProfileSelection(api, version) {
   ];
   try {
     const base = await fhir.validateMany(inputs);
+    const mixed = [patient, { resourceType: "Observation" }, patient];
+    const expected = [];
+    for (const input of mixed) expected.push(await fhir.validate(input));
+    assert.deepEqual(await fhir.validateMany(mixed), expected);
+    assert.deepEqual(await fhir.validateManyJson(JSON.stringify(mixed)), expected);
     // A core-only instance must not inherit a profile from another instance.
     const core = await api.Fhir.create(version, []);
     try {
@@ -54,6 +59,18 @@ export async function checkProfileSelection(api, version) {
       const key = profile.url + "|" + profile.version;
       const results = await fhir.validateMany(inputs, key);
       assert.deepEqual(await fhir.validateManyJson(json, key), results);
+      for (const [i, input] of inputs.entries()) {
+        assert.deepEqual(results[i], await fhir.validate(input, key));
+      }
+      await assert.rejects(
+        fhir.validateMany([patient, { resourceType: "Observation" }], key),
+        /constrains Patient, received Observation/,
+      );
+      await assert.rejects(
+        fhir.validateManyJson(JSON.stringify([patient, {}]), key),
+        /resourceType/,
+      );
+      assert.deepEqual(await fhir.validateMany([], key), []);
       assert.deepEqual(results.map(r => r.valid), [...valid, false, false, false]);
       for (const index of [valid.indexOf(false), 2, 3, 4]) {
         assert.ok(results[index].errors.some(e => e.type === "FS1011" && e.message.includes(field)));

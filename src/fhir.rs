@@ -3,8 +3,8 @@ use octofhir_fhirpath::evaluator::create_function_registry;
 use octofhir_fhirpath::{Collection, EvaluationContext, FhirPathEngine};
 use octofhir_fhirschema::{
     FhirSchema, FhirSchemaErrorCode, FhirSchemaModelProvider, FhirValidator, FhirVersion,
-    InMemorySchemaProvider, ModelFhirVersion, SchemaProvider, StructureDefinition,
-    ValidationResult, get_schemas, translate,
+    InMemorySchemaProvider, ModelFhirVersion, PreparedValidation, SchemaProvider,
+    StructureDefinition, ValidationResult, get_schemas, translate,
 };
 use serde_json::Value;
 use std::borrow::Cow;
@@ -181,7 +181,7 @@ impl Fhir {
     ) -> Result<JsValue, JsError> {
         let resource = from_js(resource)?;
         let profile = self.resolve(profile.as_deref()).await?;
-        to_js(&self.validate_one(resource, profile.as_ref()).await?)
+        to_js(&self.validate_one(resource, profile.as_ref(), None).await?)
     }
 
     /// Validate an array in input order with one JS-to-Wasm call. Reuses the
@@ -218,11 +218,30 @@ impl Fhir {
         profile: Option<&str>,
     ) -> Result<JsValue, JsError> {
         let profile = self.resolve(profile).await?;
+        // A plan is local to one batch. Mixed input and compilation failures
+        // use the single-record path, preserving the order of diagnostics.
+        let plan = if let [first, rest @ ..] = resources.as_slice()
+            && !rest.is_empty()
+            && let Some(kind) = first["resourceType"].as_str().filter(|s| !s.is_empty())
+            && rest
+                .iter()
+                .all(|r| r["resourceType"].as_str() == Some(kind))
+        {
+            let roots = profile
+                .as_ref()
+                .map_or_else(|| vec![kind.to_owned()], ResolvedProfile::roots);
+            self.validator.prepare_validation(roots).await.ok()
+        } else {
+            None
+        };
         // Keep the input snapshot across awaits, but release each resource
         // after validation to make its storage available for later reports.
         let mut results = Vec::with_capacity(resources.len());
         for resource in resources {
-            results.push(self.validate_one(resource, profile.as_ref()).await?);
+            results.push(
+                self.validate_one(resource, profile.as_ref(), plan.as_ref())
+                    .await?,
+            );
         }
         to_js(&results)
     }
@@ -231,6 +250,16 @@ impl Fhir {
 struct ResolvedProfile {
     schema: Arc<FhirSchema>,
     is_core: bool,
+}
+
+impl ResolvedProfile {
+    fn roots(&self) -> Vec<String> {
+        if self.is_core {
+            vec![self.schema.type_name.clone()]
+        } else {
+            vec![self.schema.type_name.clone(), self.schema.url.clone()]
+        }
+    }
 }
 
 impl Fhir {
@@ -281,29 +310,29 @@ impl Fhir {
         &self,
         resource: Value,
         profile: Option<&ResolvedProfile>,
+        plan: Option<&PreparedValidation<'_>>,
     ) -> Result<ValidationResult, JsError> {
         let kind = resource["resourceType"]
             .as_str()
             .filter(|kind| !kind.is_empty())
             .ok_or_else(|| failure("The resource has no resourceType"))?;
-        let mut schemas = vec![kind.to_owned()];
-        if let Some(selected) = profile {
-            let profile = &selected.schema;
-            if profile.type_name != kind {
-                return Err(failure(format!(
-                    "{} constrains {}, received {kind}",
-                    profile.url, profile.type_name
-                )));
-            }
-            if !selected.is_core {
-                schemas.push(profile.url.clone());
-            }
+        if let Some(selected) = profile
+            && selected.schema.type_name != kind
+        {
+            return Err(failure(format!(
+                "{} constrains {}, received {kind}",
+                selected.schema.url, selected.schema.type_name
+            )));
         }
         // Share the owned input with FHIRPath's root binding instead of cloning its JSON.
-        let result = self
-            .validator
-            .validate_shared(&Arc::new(resource), schemas)
-            .await;
+        let result = if let Some(plan) = plan {
+            plan.validate_shared(&Arc::new(resource)).await
+        } else {
+            let roots = profile.map_or_else(|| vec![kind.to_owned()], ResolvedProfile::roots);
+            self.validator
+                .validate_shared(&Arc::new(resource), roots)
+                .await
+        };
         if profile.is_some()
             && let Some(warning) = result
                 .warnings
