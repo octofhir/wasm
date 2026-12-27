@@ -186,14 +186,15 @@ impl Fhir {
         resources: JsValue,
         profile: Option<String>,
     ) -> Result<JsValue, JsError> {
-        let input = from_js(resources)?;
-        let resources = input
-            .as_array()
-            .ok_or_else(|| failure("Expected an array of resources"))?;
+        let Value::Array(resources) = from_js(resources)? else {
+            return Err(failure("Expected an array of resources"));
+        };
         let profile = self.resolve(profile.as_deref()).await?;
+        // Keep the input snapshot across awaits, but release each resource
+        // after validation to make its storage available for later reports.
         let mut results = Vec::with_capacity(resources.len());
         for resource in resources {
-            results.push(self.validate_one(resource, profile.as_ref()).await?);
+            results.push(self.validate_one(&resource, profile.as_ref()).await?);
         }
         to_js(&results)
     }

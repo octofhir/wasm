@@ -187,7 +187,9 @@ profile, even if it appears in `meta.profile`.
 
 For large inputs, send bounded slices to `validateMany` and consume each
 result array before requesting the next. Each call transfers the full slice
-and resolves the selected profile once. The results follow input order. An invalid resource has its own validation
+and resolves the selected profile once. The validator releases each input
+resource after checking it and retains all reports until the batch finishes.
+The results follow input order. An invalid resource has its own validation
 issues. Invalid arguments such as a missing resource type reject the request.
 An explicit profile can be a canonical URL or `URL|version`. A missing profile
 or base, wrong version or mismatched resource type also rejects the request.
@@ -210,6 +212,7 @@ wasm-pack build --dev --target nodejs --out-dir pkg-node
 node tests/smoke.mjs
 node tests/mapping-bench.mjs R4
 node tests/validation-bench.mjs
+node tests/validation-memory.mjs
 node tests/primitive-bench.mjs R4
 ```
 
@@ -224,6 +227,12 @@ and all 67 records. It checks complete results against individual calls for
 each profile selection, including the final partial batch. Timings are in
 milliseconds for all 67 records. The two core-only cases report raw error
 counts separately to expose duplicate diagnostics.
+
+Run the memory check in a fresh Node process. It compares 2,048 results
+with single-resource validation using synthetic R4 Patients, most with
+12 unknown properties. It reports growth of the Wasm linear memory buffer
+during the batch. This excludes the JS heap and depends on allocator reuse,
+so compare identical build modes and Node versions.
 
 For batch mapping timings, repeat the Node build with `--release` in place of
 `--dev`. The benchmark checks complete outputs for two alternating Patients,
