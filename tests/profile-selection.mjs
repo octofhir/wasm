@@ -79,6 +79,22 @@ export async function checkProfileSelection(api, version) {
         assert.ok(results[index].errors.some(e => e.type === base[index].errors[0].type));
       }
     }
+    // A failed profile lookup or compilation must not affect later batches.
+    const unknown = [{ resourceType: "UnknownFixture" }, { resourceType: "UnknownFixture" }];
+    const fallback = [];
+    for (const input of unknown) fallback.push(await fhir.validate(input));
+    const wrongType = [{ resourceType: "Observation" }, { resourceType: "Observation" }];
+    const selected = birth.url + "|" + birth.version;
+    for (const validate of [
+      (rows, key) => fhir.validateMany(rows, key),
+      (rows, key) => fhir.validateManyJson(JSON.stringify(rows), key),
+    ]) {
+      const initial = await validate(inputs, selected);
+      assert.deepEqual(await validate(unknown), fallback);
+      await assert.rejects(validate(wrongType, selected), /constrains Patient/);
+      await assert.rejects(validate([patient, {}], birth.url + "|9.9.9"), /Unknown profile/);
+      assert.deepEqual(await validate(inputs, selected), initial);
+    }
     await assert.rejects(fhir.validate({ resourceType: "Observation" }, birth.baseDefinition), /constrains Patient/);
     assert.deepEqual(await fhir.validateMany(inputs, birth.baseDefinition), base, version);
     assert.deepEqual(await fhir.validate(inputs[2], birth.baseDefinition), base[2], version);

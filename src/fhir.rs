@@ -223,6 +223,7 @@ impl Fhir {
         let plan = if let [first, rest @ ..] = resources.as_slice()
             && !rest.is_empty()
             && let Some(kind) = first["resourceType"].as_str().filter(|s| !s.is_empty())
+            && profile.as_ref().is_none_or(|p| p.schema.type_name == kind)
             && rest
                 .iter()
                 .all(|r| r["resourceType"].as_str() == Some(kind))
