@@ -189,7 +189,29 @@ impl Fhir {
         let Value::Array(resources) = from_js(resources)? else {
             return Err(failure("Expected an array of resources"));
         };
-        let profile = self.resolve(profile.as_deref()).await?;
+        self.validate_batch(resources, profile.as_deref()).await
+    }
+
+    /// Validate a JSON array received as text without building JS objects first.
+    #[wasm_bindgen(js_name = validateManyJson)]
+    pub async fn validate_many_json(
+        &self,
+        json: String,
+        profile: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        let resources = serde_json::from_str::<Vec<Value>>(&json).map_err(failure)?;
+        drop(json);
+        self.validate_batch(resources, profile.as_deref()).await
+    }
+}
+
+impl Fhir {
+    async fn validate_batch(
+        &self,
+        resources: Vec<Value>,
+        profile: Option<&str>,
+    ) -> Result<JsValue, JsError> {
+        let profile = self.resolve(profile).await?;
         // Keep the input snapshot across awaits, but release each resource
         // after validation to make its storage available for later reports.
         let mut results = Vec::with_capacity(resources.len());

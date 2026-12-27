@@ -40,19 +40,22 @@ try {
   assert.ok(expected[3].errors.some(e => e.type === "FS1014"));
   assert.equal(base[1].valid, true);
   const explicit = await validate(0, profile.baseDefinition);
+  const text = JSON.stringify(records);
   const cases = [
-    ["single", 0, exact, expected],
-    ["batch8", 8, exact, expected],
-    ["batch32", 32, exact, expected],
-    ["batchAll", records.length, exact, expected],
-    ["implicitCore", 32, undefined, base],
-    ["explicitCore", 32, profile.baseDefinition, explicit],
+    ["single", expected, () => validate(0, exact)],
+    ["batch8", expected, () => validate(8, exact)],
+    ["batch32", expected, () => validate(32, exact)],
+    ["batchAll", expected, () => validate(records.length, exact)],
+    ["parseThenBatch", expected, () => fhir.validateMany(JSON.parse(text), exact)],
+    ["jsonBatch", expected, () => fhir.validateManyJson(text, exact)],
+    ["implicitCore", base, () => validate(32)],
+    ["explicitCore", explicit, () => validate(32, profile.baseDefinition)],
   ];
   const samples = Object.fromEntries(cases.map(([name]) => [name, []]));
   for (let round = 0; round <= 12; round++) {
-    for (const [name, size, key, reference] of cases) {
+    for (const [name, reference, run] of cases) {
       const start = performance.now();
-      const results = await validate(size, key);
+      const results = await run();
       const elapsed = performance.now() - start;
       assert.deepEqual(results, reference, name);
       if (round) samples[name].push(elapsed);

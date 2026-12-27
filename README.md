@@ -65,6 +65,7 @@ to its target profile.
 | `fhir.evaluate(expression, resource?)` | FHIRPath: an array of values |
 | `fhir.validate(resource, profile?)` | `{valid, errors, warnings}`. Code bindings are not checked: that takes a terminology server |
 | `fhir.validateMany(resources, profile?)` | One validation result per resource in input order |
+| `fhir.validateManyJson(text, profile?)` | Validate a JSON array supplied as text and return the same ordered reports |
 | `runView(view, resources)` | SQL on FHIR: `{columns, rows}` |
 | `fmlCheck(text, version)` | FML diagnostics: syntax, paths and types |
 | `fmlTransform(text, input, version)` | `{target, log, warnings, produced}` |
@@ -142,11 +143,11 @@ include only the corresponding definitions.
 
 ## Build only the engines you need
 
-Version 0.1.5 adds the feature switches and methods below. The original API remains available.
+Feature switches are available since 0.1.5. For `validateManyJson`, build from this checkout.
 
 | Cargo feature | JavaScript exports |
 | --- | --- |
-| `fhir` | `Fhir.create`, `evaluate`, `validate` and `validateMany` |
+| `fhir` | `Fhir.create`, `evaluate`, `validate`, `validateMany` and `validateManyJson` |
 | `views` | `runView` |
 | `mapping` | Mapping functions and `FmlLanguageServer` |
 | `units` | `ucumValidate`, `ucumComparable`, `ucumAnalyse` and `ucumConvert` |
@@ -184,6 +185,16 @@ try {
 When checking only core rules, omit the second argument. The resource type
 already selects the core schema. Pass the URL when you need an additional
 profile, even if it appears in `meta.profile`.
+
+If an HTTP response already contains a JSON array of resources, pass the text
+directly to avoid building JavaScript objects and copying each field into Wasm.
+
+```js
+const reports = await fhir.validateManyJson(await response.text(), profile.url);
+```
+
+The call rejects malformed JSON and top-level objects, including Bundles. For objects already in JavaScript, use `validateMany`. Both methods
+parse or copy the whole batch before validation.
 
 For large inputs, send bounded slices to `validateMany` and consume each
 result array before requesting the next. Each call transfers the full slice

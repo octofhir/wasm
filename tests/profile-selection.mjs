@@ -24,6 +24,14 @@ export async function checkProfileSelection(api, version) {
   ];
   try {
     const base = await fhir.validateMany(inputs);
+    const json = JSON.stringify(inputs);
+    assert.deepEqual(await fhir.validateManyJson(json), base);
+    assert.deepEqual(await fhir.validateManyJson("[]"), []);
+    await assert.rejects(fhir.validateManyJson("{}"), /sequence/);
+    await assert.rejects(fhir.validateManyJson("[{}]"), /resourceType/);
+    await assert.rejects(fhir.validateManyJson("[1,"), /EOF/);
+    await assert.rejects(fhir.validateManyJson("[] trailing"), /trailing/);
+    await assert.rejects(fhir.validateManyJson("[]", "http://example.org/missing"), /Unknown profile/);
     assert.deepEqual(base.map(r => r.valid), [true, true, false, false, false]);
     // Two failures of the same invariant at different locations must survive.
     const contacts = base[2].errors.filter(e => e["constraint-key"] === "pat-1");
@@ -36,6 +44,7 @@ export async function checkProfileSelection(api, version) {
     ]) {
       const key = profile.url + "|" + profile.version;
       const results = await fhir.validateMany(inputs, key);
+      assert.deepEqual(await fhir.validateManyJson(json, key), results);
       assert.deepEqual(results.map(r => r.valid), [...valid, false, false, false]);
       for (const index of [valid.indexOf(false), 2, 3, 4]) {
         assert.ok(results[index].errors.some(e => e.type === "FS1011" && e.message.includes(field)));
