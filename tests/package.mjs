@@ -34,7 +34,9 @@ try {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   assert.equal(manifest.name, name);
   assert.equal(manifest.version, source.version);
-  assert.ok(readFileSync(join(root, manifest.types), "utf8").includes("validateMany"));
+  const types = readFileSync(join(root, manifest.types), "utf8");
+  assert.match(types, /\bvalidateMany\(/);
+  assert.match(types, /\bvalidateManyJson\(/);
   const api = await import(pathToFileURL(join(root, manifest.module ?? manifest.main)));
   await api.default({ module_or_path: readFileSync(join(root, "octofhir_wasm_bg.wasm")) });
   checkUnits(api);

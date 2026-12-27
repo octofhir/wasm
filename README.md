@@ -13,6 +13,14 @@ documentation with examples that really run.
 
 ## Evaluate and validate a Patient
 
+```sh
+npm install @octofhir/wasm
+```
+
+For a smaller download, install and import `@octofhir/wasm-r4` or
+`@octofhir/wasm-r5` instead. With the R5 package, pass `"R5"` to
+`Fhir.create` and use R5 profiles.
+
 Run this ES module in a browser with a bundler that serves the package's Wasm file.
 Create the engine once for the selected FHIR version and reuse it across requests.
 
@@ -188,9 +196,10 @@ profile, even if it appears in `meta.profile`.
 
 If an HTTP response already contains a JSON array of resources, pass the text
 directly to avoid building JavaScript objects and copying each field into Wasm.
+Use this call inside the same `try` block in place of `validateMany`.
 
 ```js
-const reports = await fhir.validateManyJson(await response.text(), profile.url);
+const results = await fhir.validateManyJson(await response.text(), profile.url);
 ```
 
 The call rejects malformed JSON and top-level objects, including Bundles. For objects already in JavaScript, use `validateMany`. Both methods
