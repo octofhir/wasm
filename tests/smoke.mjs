@@ -2,13 +2,14 @@
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { checkUnits } from "./units.mjs";
+import { checkSql } from "./sql.mjs";
 import { checkProfileSelection } from "./profile-selection.mjs";
 import { checkPatient } from "./patient.mjs";
 
 const require = createRequire(import.meta.url);
 const {
   Fhir, fmlCheck, fmlTransform, fmlFormat, fmlCompile, fmlPrint, FmlLanguageServer,
-  runView,
+  runView, runViewJson,
 } = require("../pkg-node/octofhir_wasm.js");
 
 const patient = {
@@ -31,7 +32,20 @@ const view = {
 };
 const table = await runView(view, [patient]);
 assert.deepEqual(table.rows, [{ id: "p", gender: "female" }]);
+assert.deepEqual(await runViewJson(view, JSON.stringify([patient])), table);
+await assert.rejects(runViewJson(view, "{}"), /array/);
+await assert.rejects(runViewJson(view, "["));
+const bounds = {
+  ...view, resource: "Observation",
+  select: [{ column: ["low", "high"].map(name => ({
+    name, type: "decimal", path: `value.ofType(Quantity).value.${name}Boundary()`,
+  })) }],
+};
+const raw = '[{"resourceType":"Observation","valueQuantity":{"value":1.0}}]';
+assert.deepEqual((await runViewJson(bounds, raw)).rows, [{ low: 0.95, high: 1.05 }]);
 console.log("view ok");
+checkSql(require("../pkg-node/octofhir_wasm.js"));
+console.log("sql generation ok");
 
 await checkProfileSelection(require("../pkg-node/octofhir_wasm.js"), "R4");
 const started = performance.now();

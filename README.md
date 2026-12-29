@@ -75,6 +75,9 @@ to its target profile.
 | `fhir.validateMany(resources, profile?)` | One validation result per resource in input order |
 | `fhir.validateManyJson(text, profile?)` | Validate a JSON array supplied as text and return the same ordered reports |
 | `runView(view, resources)` | SQL on FHIR: `{columns, rows}` |
+| `runViewJson(view, text)` | Same result from a JSON array string. Pass the original text to distinguish `1.0` from `1` for boundary functions. Additional trailing zeros may still be lost. |
+| `generateSql(view, options?)` | SQL on FHIR `SELECT` for PostgreSQL or DuckDB |
+| `generateDdl(view, table, options?)` | `CREATE TABLE` for the projected rows |
 | `fmlCheck(text, version)` | FML diagnostics: syntax, paths and types |
 | `fmlTransform(text, input, version)` | `{target, log, warnings, produced}` |
 | `fmlFormat(text)`, `fmlCompile(text, version)`, `fmlPrint(structureMap)` | FML formatted, compiled to a StructureMap (R4 form for `R4` and `R4B`), and a StructureMap printed as FML |
@@ -82,7 +85,56 @@ to its target profile.
 | `ucumValidate(unit)`, `ucumComparable(left, right)` | Check UCUM codes and compatibility |
 | `ucumConvert(value, from, to)`, `ucumConvertMany(values, from, to)` | Convert a measurement or a series |
 
-Failures reject with an `Error`.
+Async failures reject with an `Error`. Synchronous functions throw an `Error`.
+
+## Generate SQL from a ViewDefinition
+
+After module initialization, both generators return SQL strings synchronously.
+They run locally without a database connection. Use `runView` to evaluate the
+same view against an array of resources in the browser.
+
+```js
+import init, { generateSql, generateDdl } from "@octofhir/wasm";
+await init();
+
+const view = {
+  resourceType: "ViewDefinition",
+  status: "active",
+  resource: "Patient",
+  where: [{ path: "active = true" }],
+  select: [
+    { column: [{ name: "patient_id", path: "id", type: "id" }] },
+    { forEachOrNull: "name", column: [{ name: "family", path: "family", type: "string" }] },
+  ],
+};
+const dialect = "postgres"; // or "duckdb"
+const select = generateSql(view, {
+  dialect, schema: "clinic", table: "records",
+  resourceColumn: "body", statusColumn: "state",
+});
+const ddl = generateDdl(view, "patient_names", { dialect });
+console.log(ddl);
+console.log('INSERT INTO "patient_names" ' + select);
+```
+
+By default, `generateSql(view)` reads PostgreSQL JSONB from the `resource`
+column of the lowercased resource type table (`patient` here). Use JSON
+for DuckDB. The query always filters on the resource's `resourceType`.
+Setting `statusColumn` adds a `<> 'deleted'` predicate, which also excludes
+rows with a null status. Without it, no status column is required.
+
+Pass schema and table names separately. Source and destination identifiers
+must match `[A-Za-z_][A-Za-z0-9_]{0,62}`. Only `dialect` applies to the DDL.
+Collections and columns without an explicit type use JSONB or JSON in the
+output table. Explicit FHIR `date`, `dateTime`, `instant` and `time` columns use
+PostgreSQL `TEXT` or DuckDB `VARCHAR` to preserve partial dates, offsets and
+fractional seconds. SQL generation supports a subset of FHIRPath and throws for
+unsupported expressions. Review generated SQL before running it with database
+permissions.
+
+To check both dialects locally after building the Node module, run
+`node tests/sql-databases.mjs` with `duckdb`, `initdb`, `pg_ctl` and `psql`
+on your PATH.
 
 ## Local implementation guides
 
@@ -157,7 +209,7 @@ Feature switches are available since 0.1.5. `validateManyJson` and `ucumConvertM
 | Cargo feature | JavaScript exports |
 | --- | --- |
 | `fhir` | `Fhir.create`, `evaluate`, `validate`, `validateMany` and `validateManyJson` |
-| `views` | `runView` |
+| `views` | `runView`, `runViewJson`, `generateSql`, `generateDdl` |
 | `mapping` | Mapping functions and `FmlLanguageServer` |
 | `units` | `ucumValidate`, `ucumComparable`, `ucumAnalyse`, `ucumConvert`, `ucumConvertMany` and `UcumConverter` |
 

@@ -30,9 +30,9 @@ fml-engine = { optional = true, version = "0.2.10", default-features = false, fe
 fml-model = { optional = true, version = "0.2.10" }
 fml-lsp = { optional = true, version = "0.2.10" }
 fml-syntax = { optional = true, version = "0.2.10" }
-octofhir-fhirpath = { optional = true, version = "0.5.18", default-features = false }
-octofhir-fhirschema = { optional = true, version = "0.4.4", default-features = false }
-octofhir-sof = { optional = true, version = "0.3.5", default-features = false }
+octofhir-fhirpath = { optional = true, version = "0.5.19", default-features = false }
+octofhir-fhirschema = { optional = true, version = "0.4.5", default-features = false }
+octofhir-sof = { optional = true, version = "0.4.1", default-features = false }
 octofhir-ucum = { version = "0.9.5", optional = true, default-features = false, features = ["platform-math"] }
 serde = "1"
 serde-wasm-bindgen = "0.6"
